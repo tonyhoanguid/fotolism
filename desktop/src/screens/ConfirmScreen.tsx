@@ -420,6 +420,7 @@ export default function ConfirmScreen() {
                 screen="confirm-info"
                 onNavigate={(target) => {
                     if (target === 'select-layout') {
+                        setSelectedCopies(copies)
                         setStoreAppliedCoupons(appliedCoupons)
                         setScreen('select-layout')
                         return

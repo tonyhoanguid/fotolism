@@ -393,7 +393,13 @@ export default function PaymentScreen() {
     if (eventConfig.captureMode !== 'selfbooth') return <>
         <ConnectedReferenceView screen="payment" qrUrl={currentQrUrl}
             bank={{ name: activeBankName, holder: activeAccountHolder, account: activeAccountNumber, code: transferCode }}
-            onNavigate={() => {}}
+            onNavigate={(target) => {
+                if (target === 'confirm-info' && !paymentSuccess) {
+                    setShowStaffPinModal(false)
+                    setStaffPinError(false)
+                    setScreen('confirm')
+                }
+            }}
             values={{ finalTotal: finalAmount, paymentConfirmed: paymentSuccess, remainingSeconds: secondsLeft }}
             changes={{ paymentConfirmed: () => setShowStaffPinModal(true) }}
             status={paymentSuccess ? 'Thanh toán thành công' : undefined}
@@ -504,7 +510,10 @@ export default function PaymentScreen() {
             <footer className="kiosk-fixed-bottom-bar">
                 <button
                     className="kiosk-nav-btn btn-nav-back"
-                    onClick={() => setScreen('confirm')}
+                    onClick={() => {
+                        if (!paymentSuccess) setScreen('confirm')
+                    }}
+                    disabled={paymentSuccess}
                     title="Quay lại"
                     aria-label="Quay lại"
                 >

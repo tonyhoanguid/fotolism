@@ -11,6 +11,7 @@ import { useRef, useEffect, useState, useCallback, useMemo } from 'react'
 import { useAppStore, THEME_OPTIONS, type ThemeItem } from '../store/appStore'
 import { Layers } from 'lucide-react'
 import { BRAND_LOGO_SRC } from '../lib/brandLogo'
+import { resolveAssetUrl } from '../lib/constants'
 import { FrameCarousel } from '../components/theme/FrameCarousel'
 import { FilterSelectorDeck } from '../components/theme/FilterSelectorDeck'
 import { InteractiveStripPreview } from '../components/theme/InteractiveStripPreview'
@@ -372,7 +373,8 @@ export default function ThemeSelectScreen() {
         id: theme.id,
         name: theme.name,
         is2x6: (theme.frameSize || selectedFrameSize) === '2x6',
-        overlayUrl: theme.overlayUrl,
+        orientation: theme.orientation,
+        overlayUrl: theme.overlayUrl ? resolveAssetUrl(theme.overlayUrl) : undefined,
         bgColor: theme.bgColor,
     }))
     const activeThemeIdx = Math.max(

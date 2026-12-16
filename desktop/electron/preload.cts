@@ -295,10 +295,14 @@ const api = {
             pairedPrintFileName?: string
             shots: Array<{
                 slotIndex: number
+                id?: string
+                fileName?: string
                 rawPath?: string
                 enhancedPath?: string
                 rawPhotoUrl?: string
                 enhancedPhotoUrl?: string
+                filteredPath?: string
+                filteredDataUrl?: string
             }>
         }): IpcResponse<{
             sessionId: string

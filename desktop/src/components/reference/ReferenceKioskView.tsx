@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Film, Maximize2, X } from 'lucide-react';
 import { DEFAULT_ACCOUNT_NUMBER, DEFAULT_BANK_BIN } from '../../lib/constants';
 import { generateVietQrSvgDataUrl } from '../../lib/vietqr';
 import { BRAND_LOGO_SRC } from '../../lib/brandLogo';
@@ -255,6 +256,7 @@ export interface ReferenceThemeOption {
   overlayUrl?: string;
   bgColor?: string;
   is2x6?: boolean;
+  orientation?: 'portrait' | 'landscape';
 }
 
 export interface ReferenceProps {
@@ -329,6 +331,53 @@ export default function ReferenceKioskView(props: ReferenceProps) {
   // Screen 6: Frame & Filter state
   const [selectedFrameIdx, setSelectedFrameIdx] = useReferenceState<number>(props, "selectedFrameIdx", 0);
   const [selectedFilterIdx, setSelectedFilterIdx] = useReferenceState<number>(props, "selectedFilterIdx", 0);
+  const [isFrameExpandOpen, setIsFrameExpandOpen] = useState(false);
+  const frameTrackRef = useRef<HTMLDivElement | null>(null);
+  const portraitTrackRef = useRef<HTMLDivElement | null>(null);
+  const landscapeTrackRef = useRef<HTMLDivElement | null>(null);
+  const [landscapeScrollMetrics, setLandscapeScrollMetrics] = useState({
+    thumbTopPct: 0,
+    thumbHeightPct: 68,
+  });
+
+  // Đồng bộ vị trí và tỉ lệ thanh kéo dọc riêng của cột Frame ngang để không đè lên thumbnail
+  const syncLandscapeScrollbar = useCallback(() => {
+    const el = landscapeTrackRef.current;
+    if (!el) return;
+    const { scrollTop, scrollHeight, clientHeight } = el;
+    if (scrollHeight <= clientHeight + 1) {
+      setLandscapeScrollMetrics({ thumbTopPct: 0, thumbHeightPct: 100 });
+      return;
+    }
+    const rawHeightPct = (clientHeight / scrollHeight) * 100;
+    const thumbHeightPct = Math.max(24, Math.min(82, rawHeightPct));
+    const maxScroll = Math.max(1, scrollHeight - clientHeight);
+    const thumbTopPct = (scrollTop / maxScroll) * (100 - thumbHeightPct);
+    setLandscapeScrollMetrics({ thumbTopPct, thumbHeightPct });
+  }, []);
+
+  useEffect(() => {
+    if (!isFrameExpandOpen) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setIsFrameExpandOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFrameExpandOpen]);
+
+  useEffect(() => {
+    if (screen !== 'frame-filter' && screen !== 'printing') return;
+    const tracks = [frameTrackRef.current, portraitTrackRef.current, landscapeTrackRef.current];
+    for (const track of tracks) {
+      if (!track) continue;
+      const activeCard = track.querySelector<HTMLElement>(`[data-frame-idx="${selectedFrameIdx}"]`);
+      if (activeCard) {
+        activeCard.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      }
+    }
+    const rafId = window.requestAnimationFrame(syncLandscapeScrollbar);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [screen, selectedFrameIdx, props.themes?.length, syncLandscapeScrollbar]);
   const [photoOffsets] = useReferenceState<{ x: number; y: number }[]>(props, "photoOffsets", [
     { x: 0, y: 0 },
     { x: 0, y: 0 },
@@ -2190,12 +2239,32 @@ export default function ReferenceKioskView(props: ReferenceProps) {
             </div>
 
             <div className="bottom-bar-adaptive">
-              <div
-                className="nav-pill-btn"
-                style={{ visibility: 'hidden', pointerEvents: 'none' }}
-                aria-hidden="true"
-                data-node-id="0:309"
-              />
+              {!paymentConfirmed ? (
+                <button
+                  type="button"
+                  className="nav-pill-btn interactive-btn"
+                  onClick={() => setScreen('confirm-info')}
+                  aria-label="Quay lại kiểm tra thông tin"
+                  data-node-id="0:309"
+                >
+                  <div className="nav-pill-oval">
+                    <img alt="" src={`${REFERENCE_ASSET_BASE}c_ellipse2.svg`} />
+                  </div>
+                  <span
+                    className="nav-pill-label"
+                    style={{ color: '#653125' }}
+                  >
+                    quay lại
+                  </span>
+                </button>
+              ) : (
+                <div
+                  className="nav-pill-btn"
+                  style={{ visibility: 'hidden', pointerEvents: 'none' }}
+                  aria-hidden="true"
+                  data-node-id="0:309"
+                />
+              )}
 
               <button
                 type="button"
@@ -2344,13 +2413,13 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                       background: '#fdf5ed',
                       border: '1.5px solid #e5d9cf',
                       boxShadow: '0 4px 12px rgba(64, 33, 20, 0.08)',
-                      opacity: capturedCount > 0 || activeCountdown !== null ? 0.55 : 1,
+                      opacity: activeCountdown !== null || isProcessing ? 0.55 : 1,
                     }}
                     aria-label="Chọn thời gian đếm ngược chụp ảnh"
                   >
                     {[8, 5].map((sec) => {
                       const isActive = countdownSetting === sec;
-                      const isLocked = capturedCount > 0 || activeCountdown !== null;
+                      const isLocked = activeCountdown !== null || isProcessing;
                       return (
                         <button
                           key={sec}
@@ -2475,245 +2544,305 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                   Dải ảnh của bạn
                 </p>
 
-                {totalCaptureSlots === 9 ? (
-                  <div
-                    style={{
-                      position: 'absolute',
-                      left: -15.125,
-                      top: 76,
-                      width: 311.25,
-                      height: 467.5,
-                      padding: 15,
-                      borderRadius: 15,
-                      background: '#653125',
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(3, 1fr)',
-                      gridTemplateRows: 'repeat(3, 1fr)',
-                      gap: 10,
-                    }}
-                  >
-                    {Array.from({ length: 9 }, (_, slotIdx) => {
-                      const isCaptured = Boolean(capturedPhotos[slotIdx]);
-                      return (
-                        <div
-                          key={slotIdx}
-                          onClick={() => {
-                            if (!isCaptured || canDeletePhoto) {
-                              triggerCaptureSlot(slotIdx);
-                            }
-                          }}
-                          title={
-                            isCaptured
-                              ? canDeletePhoto
-                                ? `Chạm để xóa và chụp lại ô này (còn ${remainingDeletes} lượt xóa)`
-                                : 'Chỉ được xóa tối đa 2 ảnh trong dải ảnh chụp'
-                              : 'Chạm để chụp / chụp lại ô này'
-                          }
-                          style={{
-                            width: '100%',
-                            height: '100%',
-                            background: '#fdf5ed',
-                            overflow: 'hidden',
-                            cursor:
-                              isCaptured && !canDeletePhoto
-                                ? 'not-allowed'
-                                : 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          {isCaptured ? (
-                            <img
-                              alt={`Ảnh ${slotIdx + 1}`}
-                              src={capturedPhotos[slotIdx] || undefined}
-                              style={{
-                                width: '100%',
-                                height: '100%',
-                                objectFit: 'cover',
-                                display: 'block',
-                              }}
-                            />
-                          ) : (
-                            <p
-                              style={{
-                                fontFamily: 'var(--font-serif)',
-                                fontSize: 27.5,
-                                color: '#653125',
-                              }}
-                            >
-                              {slotIdx + 1}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : selectedLayoutIdx === 1 ? (
-                  <div
-                    style={{
-                      position: 'absolute',
-                      left: -15.125,
-                      top: 76,
-                      width: 311.25,
-                      height: 467.5,
-                      padding: '17.5px 17.5px 82.5px 17.5px',
-                      borderRadius: 15,
-                      background: '#653125',
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(2, 1fr)',
-                      gridTemplateRows: 'repeat(2, 1fr)',
-                      gap: 10,
-                    }}
-                  >
-                    {Array.from({ length: 4 }, (_, slotIdx) => {
-                      const isCaptured = Boolean(capturedPhotos[slotIdx]);
-                      return (
-                        <div
-                          key={slotIdx}
-                          onClick={() => {
-                            if (!isCaptured || canDeletePhoto) {
-                              triggerCaptureSlot(slotIdx);
-                            }
-                          }}
-                          title={
-                            isCaptured
-                              ? canDeletePhoto
-                                ? `Chạm để xóa và chụp lại ô này (còn ${remainingDeletes} lượt xóa)`
-                                : 'Chỉ được xóa tối đa 2 ảnh trong dải ảnh chụp'
-                              : 'Chạm để chụp / chụp lại ô này'
-                          }
-                          style={{
-                            width: '100%',
-                            height: '100%',
-                            background: '#fdf5ed',
-                            overflow: 'hidden',
-                            cursor:
-                              isCaptured && !canDeletePhoto
-                                ? 'not-allowed'
-                                : 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          {isCaptured ? (
-                            <img
-                              alt={`Ảnh ${slotIdx + 1}`}
-                              src={capturedPhotos[slotIdx] || undefined}
-                              style={{
-                                width: '100%',
-                                height: '100%',
-                                objectFit: 'cover',
-                                display: 'block',
-                              }}
-                            />
-                          ) : (
-                            <p
-                              style={{
-                                fontFamily: 'var(--font-serif)',
-                                fontSize: 32.5,
-                                color: '#653125',
-                              }}
-                            >
-                              {slotIdx + 1}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <>
-                    <div
-                      style={{
-                        position: 'absolute',
-                        left: 40.132,
-                        top: 60,
-                        width: 198.936,
-                        height: 596.821,
-                        zIndex: 2,
-                        pointerEvents: 'none',
-                      }}
-                      data-node-id="I0:290;180:11"
-                    >
-                      <img
-                        alt=""
-                        src={`${REFERENCE_ASSET_BASE}s_rect58.svg`}
+                {(() => {
+                  // Nút X đồng bộ bảng màu espresso/kem ở góc trên phải mỗi ô đã chụp khi còn lượt xóa
+                  const renderSlotDeleteBadge = (slotIdx: number, compact = false) => {
+                    if (!canDeletePhoto) return null;
+                    const size = compact ? 24 : 28;
+                    const offset = compact ? 5 : 7;
+                    return (
+                      <button
+                        type="button"
+                        className="interactive-btn"
+                        data-slot-delete-btn={slotIdx}
+                        aria-label={`Xóa và chụp lại ảnh ${slotIdx + 1}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          triggerCaptureSlot(slotIdx);
+                        }}
                         style={{
                           position: 'absolute',
-                          inset: '-0.4% -1.15% -0.42% -1.58%',
-                          width: '102.73%',
-                          height: '100.82%',
-                          display: 'block',
+                          top: offset,
+                          right: offset,
+                          width: size,
+                          height: size,
+                          borderRadius: '50%',
+                          background: 'rgba(101, 49, 37, 0.88)',
+                          border: '1.5px solid rgba(253, 245, 237, 0.94)',
+                          boxShadow: '0 2px 6px rgba(42, 18, 12, 0.34)',
+                          color: '#fdf5ed',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          padding: 0,
+                          cursor: 'pointer',
+                          zIndex: 5,
                         }}
-                      />
-                    </div>
+                      >
+                        <X size={compact ? 13 : 15} strokeWidth={2.6} />
+                      </button>
+                    );
+                  };
 
-                    {[0, 1, 2, 3].map((slotIdx) => {
-                      const topPositions = [86.25, 208.75, 333.125, 457.5];
-                      const isCaptured = Boolean(capturedPhotos[slotIdx]);
-                      return (
-                        <div
-                          key={slotIdx}
-                          onClick={() => {
-                            if (!isCaptured || canDeletePhoto) {
-                              triggerCaptureSlot(slotIdx);
-                            }
-                          }}
-                          title={
-                            isCaptured
-                              ? canDeletePhoto
-                                ? `Chạm để xóa và chụp lại ô này (còn ${remainingDeletes} lượt xóa)`
-                                : 'Chỉ được xóa tối đa 2 ảnh trong dải ảnh chụp'
-                              : 'Chạm để chụp / chụp lại ô này'
-                          }
-                          style={{
-                            position: 'absolute',
-                            left: 50.757,
-                            top: topPositions[slotIdx],
-                            width: 178.75,
-                            height: 119.375,
-                            background: '#fdf5ed',
-                            overflow: 'hidden',
-                            cursor:
-                              isCaptured && !canDeletePhoto
-                                ? 'not-allowed'
-                                : 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            zIndex: 1,
-                          }}
-                        >
-                          {isCaptured ? (
-                            <img
-                              alt={`Ảnh ${slotIdx + 1}`}
-                              src={capturedPhotos[slotIdx] || undefined}
+                  if (totalCaptureSlots === 9) {
+                    return (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          left: -15.125,
+                          top: 76,
+                          width: 311.25,
+                          height: 467.5,
+                          padding: 15,
+                          borderRadius: 15,
+                          background: '#653125',
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(3, 1fr)',
+                          gridTemplateRows: 'repeat(3, 1fr)',
+                          gap: 10,
+                        }}
+                      >
+                        {Array.from({ length: 9 }, (_, slotIdx) => {
+                          const isCaptured = Boolean(capturedPhotos[slotIdx]);
+                          return (
+                            <div
+                              key={slotIdx}
+                              onClick={() => {
+                                if (!isCaptured || canDeletePhoto) {
+                                  triggerCaptureSlot(slotIdx);
+                                }
+                              }}
+                              title={
+                                isCaptured
+                                  ? canDeletePhoto
+                                    ? `Chạm để xóa và chụp lại ô này (còn ${remainingDeletes} lượt xóa)`
+                                    : 'Chỉ được xóa tối đa 2 ảnh trong dải ảnh chụp'
+                                  : 'Chạm để chụp / chụp lại ô này'
+                              }
                               style={{
+                                position: 'relative',
                                 width: '100%',
                                 height: '100%',
-                                objectFit: 'cover',
-                                display: 'block',
-                              }}
-                            />
-                          ) : (
-                            <p
-                              style={{
-                                fontFamily: 'var(--font-serif)',
-                                fontSize: 37.5,
-                                letterSpacing: '-2.625px',
-                                color: '#653125',
+                                background: '#fdf5ed',
+                                overflow: 'hidden',
+                                cursor:
+                                  isCaptured && !canDeletePhoto
+                                    ? 'not-allowed'
+                                    : 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
                               }}
                             >
-                              {slotIdx + 1}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </>
-                )}
+                              {isCaptured ? (
+                                <>
+                                  <img
+                                    alt={`Ảnh ${slotIdx + 1}`}
+                                    src={capturedPhotos[slotIdx] || undefined}
+                                    style={{
+                                      width: '100%',
+                                      height: '100%',
+                                      objectFit: 'cover',
+                                      display: 'block',
+                                    }}
+                                  />
+                                  {renderSlotDeleteBadge(slotIdx, true)}
+                                </>
+                              ) : (
+                                <p
+                                  style={{
+                                    fontFamily: 'var(--font-serif)',
+                                    fontSize: 27.5,
+                                    color: '#653125',
+                                  }}
+                                >
+                                  {slotIdx + 1}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  }
+
+                  if (selectedLayoutIdx === 1) {
+                    return (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          left: -15.125,
+                          top: 76,
+                          width: 311.25,
+                          height: 467.5,
+                          padding: '17.5px 17.5px 82.5px 17.5px',
+                          borderRadius: 15,
+                          background: '#653125',
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(2, 1fr)',
+                          gridTemplateRows: 'repeat(2, 1fr)',
+                          gap: 10,
+                        }}
+                      >
+                        {Array.from({ length: 4 }, (_, slotIdx) => {
+                          const isCaptured = Boolean(capturedPhotos[slotIdx]);
+                          return (
+                            <div
+                              key={slotIdx}
+                              onClick={() => {
+                                if (!isCaptured || canDeletePhoto) {
+                                  triggerCaptureSlot(slotIdx);
+                                }
+                              }}
+                              title={
+                                isCaptured
+                                  ? canDeletePhoto
+                                    ? `Chạm để xóa và chụp lại ô này (còn ${remainingDeletes} lượt xóa)`
+                                    : 'Chỉ được xóa tối đa 2 ảnh trong dải ảnh chụp'
+                                  : 'Chạm để chụp / chụp lại ô này'
+                              }
+                              style={{
+                                position: 'relative',
+                                width: '100%',
+                                height: '100%',
+                                background: '#fdf5ed',
+                                overflow: 'hidden',
+                                cursor:
+                                  isCaptured && !canDeletePhoto
+                                    ? 'not-allowed'
+                                    : 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              {isCaptured ? (
+                                <>
+                                  <img
+                                    alt={`Ảnh ${slotIdx + 1}`}
+                                    src={capturedPhotos[slotIdx] || undefined}
+                                    style={{
+                                      width: '100%',
+                                      height: '100%',
+                                      objectFit: 'cover',
+                                      display: 'block',
+                                    }}
+                                  />
+                                  {renderSlotDeleteBadge(slotIdx, false)}
+                                </>
+                              ) : (
+                                <p
+                                  style={{
+                                    fontFamily: 'var(--font-serif)',
+                                    fontSize: 32.5,
+                                    color: '#653125',
+                                  }}
+                                >
+                                  {slotIdx + 1}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <>
+                      <div
+                        style={{
+                          position: 'absolute',
+                          left: 40.132,
+                          top: 60,
+                          width: 198.936,
+                          height: 596.821,
+                          zIndex: 2,
+                          pointerEvents: 'none',
+                        }}
+                        data-node-id="I0:290;180:11"
+                      >
+                        <img
+                          alt=""
+                          src={`${REFERENCE_ASSET_BASE}s_rect58.svg`}
+                          style={{
+                            position: 'absolute',
+                            inset: '-0.4% -1.15% -0.42% -1.58%',
+                            width: '102.73%',
+                            height: '100.82%',
+                            display: 'block',
+                          }}
+                        />
+                      </div>
+
+                      {[0, 1, 2, 3].map((slotIdx) => {
+                        const topPositions = [86.25, 208.75, 333.125, 457.5];
+                        const isCaptured = Boolean(capturedPhotos[slotIdx]);
+                        return (
+                          <div
+                            key={slotIdx}
+                            onClick={() => {
+                              if (!isCaptured || canDeletePhoto) {
+                                triggerCaptureSlot(slotIdx);
+                              }
+                            }}
+                            title={
+                              isCaptured
+                                ? canDeletePhoto
+                                  ? `Chạm để xóa và chụp lại ô này (còn ${remainingDeletes} lượt xóa)`
+                                  : 'Chỉ được xóa tối đa 2 ảnh trong dải ảnh chụp'
+                                : 'Chạm để chụp / chụp lại ô này'
+                            }
+                            style={{
+                              position: 'absolute',
+                              left: 50.757,
+                              top: topPositions[slotIdx],
+                              width: 178.75,
+                              height: 119.375,
+                              background: '#fdf5ed',
+                              overflow: 'hidden',
+                              cursor:
+                                isCaptured && !canDeletePhoto
+                                  ? 'not-allowed'
+                                  : 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              zIndex: 1,
+                            }}
+                          >
+                            {isCaptured ? (
+                              <>
+                                <img
+                                  alt={`Ảnh ${slotIdx + 1}`}
+                                  src={capturedPhotos[slotIdx] || undefined}
+                                  style={{
+                                    width: '100%',
+                                    height: '100%',
+                                    objectFit: 'cover',
+                                    display: 'block',
+                                  }}
+                                />
+                                {renderSlotDeleteBadge(slotIdx, false)}
+                              </>
+                            ) : (
+                              <p
+                                style={{
+                                  fontFamily: 'var(--font-serif)',
+                                  fontSize: 37.5,
+                                  letterSpacing: '-2.625px',
+                                  color: '#653125',
+                                }}
+                              >
+                                {slotIdx + 1}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </>
+                  );
+                })()}
 
                 <p
                   style={{
@@ -2732,6 +2861,33 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 >
                   {capturedCount} / {totalCaptureSlots}
                 </p>
+
+                <div
+                  data-delete-remaining-note="true"
+                  style={{
+                    position: 'absolute',
+                    left: 140,
+                    top: totalCaptureSlots === 9 || selectedLayoutIdx === 1 ? 604 : 714,
+                    transform: 'translateX(-50%)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 5,
+                    padding: '5px 14px',
+                    borderRadius: 999,
+                    background: canDeletePhoto ? '#f6ebe0' : '#f1ebe6',
+                    border: '1px solid #e4d4c6',
+                    fontFamily: 'var(--font-sans)',
+                    fontWeight: 500,
+                    fontSize: 15,
+                    lineHeight: 1.25,
+                    color: canDeletePhoto ? '#653125' : '#9a8478',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span>Số lượt xóa còn:</span>
+                  <strong style={{ fontWeight: 700 }}>{remainingDeletes}</strong>
+                </div>
               </div>
             </div>
             </div>
@@ -2797,8 +2953,8 @@ export default function ReferenceKioskView(props: ReferenceProps) {
               <div
                 style={{
                   position: 'absolute',
-                  left: 360,
-                  top: 205,
+                  left: 418,
+                  top: props.themes?.[selectedFrameIdx]?.orientation === 'landscape' ? 396 : 196,
                   width: 380,
                   transform: 'translateX(-50%)',
                   fontFamily: 'var(--font-sans)',
@@ -2806,6 +2962,7 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                   lineHeight: 1.4,
                   color: '#785c4f',
                   textAlign: 'center',
+                  transition: 'top 0.2s ease',
                 }}
                 data-node-id="0:377"
               >
@@ -2817,10 +2974,10 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 <div
                   style={{
                     position: 'absolute',
-                    left: 80,
-                    top: 265,
-                    width: 560,
-                    height: 640,
+                    left: props.themes?.[selectedFrameIdx]?.orientation === 'landscape' ? 110 : 138,
+                    top: 218,
+                    width: props.themes?.[selectedFrameIdx]?.orientation === 'landscape' ? 616 : 560,
+                    height: 660,
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
@@ -2920,15 +3077,30 @@ export default function ReferenceKioskView(props: ReferenceProps) {
               </div>
               )}
 
-              {/* Right Top Card: Chọn frame */}
+              {/* Right Top Card: Chọn frame (chia 6:4 Frame dọc / Frame ngang, tách rõ nút điều hướng khỏi vùng frame) */}
+              {(() => {
+                const allThemes = props.themes || [];
+                const portraitThemes = allThemes
+                  .map((theme, actualIdx) => ({ theme, actualIdx }))
+                  .filter((item) => item.theme.orientation !== 'landscape');
+                const landscapeThemes = allThemes
+                  .map((theme, actualIdx) => ({ theme, actualIdx }))
+                  .filter((item) => item.theme.orientation === 'landscape');
+                const hasMixedOrientations =
+                  portraitThemes.length > 0 && landscapeThemes.length > 0;
+                const isLandscapeSelected =
+                  allThemes[selectedFrameIdx]?.orientation === 'landscape';
+
+                return (
+              <>
               <div
                 className="brush-border-brown"
                 style={{
                   position: 'absolute',
-                  left: 700,
-                  top: 290.27,
+                  left: 780,
+                  top: hasMixedOrientations ? 222 : 274,
                   width: 1030,
-                  height: 350,
+                  height: hasMixedOrientations ? 436 : 350,
                   background: '#ffffff',
                   borderRadius: 20,
                   boxShadow: '0px 4px 12px 0px rgba(64,33,20,0.08)',
@@ -2937,133 +3109,591 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 data-node-id="0:339"
                 data-name="Chọn frame"
               >
-                <p
+                <div
                   style={{
                     position: 'absolute',
-                    left: 34,
-                    top: 22,
-                    width: 500,
-                    fontFamily: 'var(--font-sans)',
-                    fontSize: 30,
-                    lineHeight: 1.4,
+                    left: 30,
+                    right: 26,
+                    top: hasMixedOrientations ? 14 : 20,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
                     color: '#653125',
                   }}
                   data-node-id="0:340"
                 >
-                  Chọn frame
-                </p>
-
-                {props.themes && props.themes.length > 0 ? (() => {
-                  const total = props.themes.length;
-                  const visibleCount = Math.min(6, total);
-                  const maxStart = Math.max(0, total - visibleCount);
-                  const windowStart = Math.min(maxStart, Math.max(0, selectedFrameIdx - 2));
-                  const visibleThemes = props.themes.slice(windowStart, windowStart + visibleCount);
-                  const localSelected = Math.max(0, selectedFrameIdx - windowStart);
-                  return (
-                    <>
-                      <div
-                        className="brush-border-brown"
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <Film size={24} strokeWidth={1.9} aria-hidden="true" />
+                      <p
                         style={{
-                          position: 'absolute',
-                          left: 84 + localSelected * 148,
-                          top: 70,
-                          width: 116,
-                          height: 230,
-                          background: '#fdf5ed',
-                          borderRadius: 14,
-                          transition: 'left 0.22s cubic-bezier(0.22, 1, 0.36, 1)',
+                          fontFamily: 'var(--font-sans)',
+                          fontWeight: 500,
+                          fontSize: 28,
+                          lineHeight: 1.3,
+                          color: '#653125',
                         }}
-                        data-node-id="0:343"
-                      />
-
-                      {visibleThemes.map((theme, vIdx) => {
-                        const actualIdx = windowStart + vIdx;
-                        const centerLeft = 142 + vIdx * 148;
-                        const cardWidth = theme.is2x6 ? 70 : 104;
-                        return (
-                          <React.Fragment key={theme.id}>
-                            <div
-                              className="interactive-card"
-                              onClick={() => setSelectedFrameIdx(actualIdx)}
-                              style={{
-                                position: 'absolute',
-                                left: centerLeft - cardWidth / 2,
-                                top: theme.is2x6 ? 78 : 107,
-                                width: cardWidth,
-                                aspectRatio: theme.is2x6 ? '2 / 6' : '2 / 3',
-                                height: 'auto',
-                                background: theme.bgColor || '#ffffff',
-                                borderRadius: 8,
-                                border: '1px solid #e5d9cf',
-                                overflow: 'hidden',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                            >
-                              {theme.overlayUrl ? (
-                                <img
-                                  alt={theme.name}
-                                  src={theme.overlayUrl}
-                                  style={{
-                                    width: '100%',
-                                    height: '100%',
-                                    objectFit: 'contain',
-                                    display: 'block',
-                                  }}
-                                />
-                              ) : (
-                                <span style={{ fontSize: 12, color: '#653125', textAlign: 'center', padding: 4 }}>
-                                  {theme.name}
-                                </span>
-                              )}
-                            </div>
-                          </React.Fragment>
-                        );
-                      })}
-
-                      <div
-                        style={{
-                          position: 'absolute',
-                          left: 173.28 + localSelected * 148,
-                          top: 62,
-                          width: 32,
-                          height: 32,
-                          transition: 'left 0.22s cubic-bezier(0.22, 1, 0.36, 1)',
-                          pointerEvents: 'none',
-                          zIndex: 20,
-                        }}
-                        data-node-id="0:345"
                       >
-                        <img
-                          alt=""
-                          src={`${REFERENCE_ASSET_BASE}f_frame6.svg`}
+                        Chọn frame
+                      </p>
+                    </div>
+                    <span
+                      style={{
+                        fontFamily: 'var(--font-sans)',
+                        fontWeight: 400,
+                        fontSize: 15,
+                        lineHeight: 1.3,
+                        color: '#947768',
+                      }}
+                    >
+                      Lướt để xem thêm frame
+                    </span>
+                  </div>
+
+                  {allThemes.length > 0 && (
+                    <button
+                      type="button"
+                      className="interactive-btn"
+                      data-expand-frames-btn="true"
+                      aria-label="Mở rộng xem tất cả frame"
+                      onClick={() => setIsFrameExpandOpen(true)}
+                      style={{
+                        height: 36,
+                        padding: '0 14px',
+                        borderRadius: 999,
+                        background: '#fdf5ed',
+                        border: '1.5px solid #dfd0c4',
+                        color: '#653125',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 7,
+                        fontFamily: 'var(--font-sans)',
+                        fontWeight: 500,
+                        fontSize: 15,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Maximize2 size={15} strokeWidth={2.1} />
+                      <span>Mở rộng</span>
+                    </button>
+                  )}
+                </div>
+
+                {hasMixedOrientations ? (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: 26,
+                      right: 26,
+                      top: 58,
+                      bottom: 14,
+                      display: 'flex',
+                      alignItems: 'stretch',
+                    }}
+                  >
+                    {/* Cột trái (6 phần): Frame dọc — xếp theo chiều ngang, phóng lớn +10%, nút < > tách ngoài vùng cuộn */}
+                    <div
+                      style={{
+                        flex: 6.1,
+                        minWidth: 0,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        paddingRight: 16,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '0 4px 7px',
+                          marginBottom: 4,
+                          borderBottom: !isLandscapeSelected
+                            ? '1.5px solid rgba(101, 49, 37, 0.28)'
+                            : '1px solid #f0e6de',
+                          flexShrink: 0,
+                          transition: 'border-color 0.2s ease',
+                        }}
+                      >
+                        <span
+                          aria-hidden="true"
                           style={{
-                            width: '100%',
-                            height: '100%',
-                            display: 'block',
+                            width: 7,
+                            height: 7,
+                            borderRadius: '50%',
+                            background: !isLandscapeSelected ? '#653125' : '#d6c3b5',
+                            transition: 'background-color 0.2s ease',
+                            flexShrink: 0,
                           }}
                         />
+                        <span
+                          style={{
+                            fontFamily: 'var(--font-sans)',
+                            fontWeight: !isLandscapeSelected ? 600 : 500,
+                            fontSize: 17,
+                            lineHeight: 1.2,
+                            color: !isLandscapeSelected ? '#653125' : '#8a6d5e',
+                          }}
+                        >
+                          Frame dọc
+                        </span>
                       </div>
 
+                      <div
+                        style={{
+                          flex: 1,
+                          minHeight: 0,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="interactive-btn"
+                          aria-label="Cuộn frame dọc sang trái"
+                          onClick={() =>
+                            portraitTrackRef.current?.scrollBy({ left: -244, behavior: 'smooth' })
+                          }
+                          style={{
+                            flexShrink: 0,
+                            width: 34,
+                            height: 34,
+                            borderRadius: '50%',
+                            background: '#ffffff',
+                            border: '1.5px solid #e6d9cf',
+                            boxShadow: '0 2px 6px rgba(101,49,37,0.08)',
+                            color: '#653125',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <ChevronLeft size={19} strokeWidth={2} />
+                        </button>
+
+                        <div
+                          ref={portraitTrackRef}
+                          className="reference-frame-track"
+                          data-frame-row="portrait"
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            height: '100%',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 18,
+                            overflowX: 'auto',
+                            overflowY: 'hidden',
+                            padding: '12px 10px',
+                            scrollBehavior: 'smooth',
+                          }}
+                        >
+                          {portraitThemes.map(({ theme, actualIdx }) => {
+                            const isSelected = actualIdx === selectedFrameIdx;
+                            return (
+                              <div
+                                key={theme.id}
+                                data-frame-idx={actualIdx}
+                                data-orientation="portrait"
+                                data-selected={isSelected ? 'true' : 'false'}
+                                className={`interactive-card ${isSelected ? 'brush-border-brown' : ''}`}
+                                onClick={() => setSelectedFrameIdx(actualIdx)}
+                                style={{
+                                  position: 'relative',
+                                  flexShrink: 0,
+                                  width: 104,
+                                  height: 280,
+                                  borderRadius: 12,
+                                  background: isSelected ? '#fdf5ed' : 'transparent',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  padding: 7,
+                                  transition: 'background-color 0.2s ease',
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    width: 86,
+                                    aspectRatio: '1200 / 3616',
+                                    height: 'auto',
+                                    background: theme.overlayUrl ? '#faf6f0' : (theme.bgColor || '#ffffff'),
+                                    borderRadius: 6,
+                                    border: '1px solid #e5d9cf',
+                                    boxShadow: '0 2px 6px rgba(64,33,20,0.08)',
+                                    overflow: 'hidden',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {theme.overlayUrl ? (
+                                    <img
+                                      alt={theme.name}
+                                      src={theme.overlayUrl}
+                                      style={{
+                                        width: '100%',
+                                        height: '100%',
+                                        objectFit: 'contain',
+                                        display: 'block',
+                                      }}
+                                    />
+                                  ) : null}
+                                </div>
+
+                                {isSelected && (
+                                  <div
+                                    style={{
+                                      position: 'absolute',
+                                      right: -6,
+                                      top: -6,
+                                      width: 26,
+                                      height: 26,
+                                      pointerEvents: 'none',
+                                      zIndex: 20,
+                                    }}
+                                    data-node-id="0:345"
+                                  >
+                                    <img
+                                      alt=""
+                                      src={`${REFERENCE_ASSET_BASE}f_frame6.svg`}
+                                      style={{
+                                        width: '100%',
+                                        height: '100%',
+                                        display: 'block',
+                                      }}
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <button
+                          type="button"
+                          className="interactive-btn"
+                          aria-label="Cuộn frame dọc sang phải"
+                          onClick={() =>
+                            portraitTrackRef.current?.scrollBy({ left: 244, behavior: 'smooth' })
+                          }
+                          style={{
+                            flexShrink: 0,
+                            width: 34,
+                            height: 34,
+                            borderRadius: '50%',
+                            background: '#ffffff',
+                            border: '1.5px solid #e6d9cf',
+                            boxShadow: '0 2px 6px rgba(101,49,37,0.08)',
+                            color: '#653125',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <ChevronRight size={19} strokeWidth={2} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Đường dọc mảnh ngăn cách giữa Frame dọc và Frame ngang */}
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        width: 1,
+                        alignSelf: 'stretch',
+                        margin: '32px 0 8px 0',
+                        borderLeft: '1.5px solid #eaded5',
+                        flexShrink: 0,
+                      }}
+                    />
+
+                    {/* Cột phải (4 phần): Frame ngang — xếp dọc + thanh cuộn riêng bên phải không đè frame */}
+                    <div
+                      style={{
+                        flex: 3.9,
+                        minWidth: 0,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        paddingLeft: 16,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '0 4px 7px',
+                          marginBottom: 4,
+                          borderBottom: isLandscapeSelected
+                            ? '1.5px solid rgba(101, 49, 37, 0.28)'
+                            : '1px solid #f0e6de',
+                          flexShrink: 0,
+                          transition: 'border-color 0.2s ease',
+                        }}
+                      >
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: '50%',
+                            background: isLandscapeSelected ? '#653125' : '#d6c3b5',
+                            transition: 'background-color 0.2s ease',
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span
+                          style={{
+                            fontFamily: 'var(--font-sans)',
+                            fontWeight: isLandscapeSelected ? 600 : 500,
+                            fontSize: 17,
+                            lineHeight: 1.2,
+                            color: isLandscapeSelected ? '#653125' : '#8a6d5e',
+                          }}
+                        >
+                          Frame ngang
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          flex: 1,
+                          minHeight: 0,
+                          display: 'flex',
+                          alignItems: 'stretch',
+                          gap: 10,
+                        }}
+                      >
+                        <div
+                          ref={landscapeTrackRef}
+                          className="reference-frame-track"
+                          data-frame-row="landscape"
+                          onScroll={syncLandscapeScrollbar}
+                          style={{
+                            flex: 1,
+                            minWidth: 0,
+                            height: '100%',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: 10,
+                            overflowY: 'auto',
+                            overflowX: 'hidden',
+                            padding: '10px 10px 12px 6px',
+                            scrollBehavior: 'smooth',
+                          }}
+                        >
+                          {landscapeThemes.map(({ theme, actualIdx }) => {
+                            const isSelected = actualIdx === selectedFrameIdx;
+                            return (
+                              <div
+                                key={theme.id}
+                                data-frame-idx={actualIdx}
+                                data-orientation="landscape"
+                                data-selected={isSelected ? 'true' : 'false'}
+                                className={`interactive-card ${isSelected ? 'brush-border-brown' : ''}`}
+                                onClick={() => setSelectedFrameIdx(actualIdx)}
+                                style={{
+                                  position: 'relative',
+                                  flexShrink: 0,
+                                  width: '100%',
+                                  maxWidth: 292,
+                                  borderRadius: 12,
+                                  background: isSelected ? '#fdf5ed' : 'transparent',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  padding: 8,
+                                  transition: 'background-color 0.2s ease',
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    width: '100%',
+                                    aspectRatio: '3616 / 1200',
+                                    height: 'auto',
+                                    background: theme.overlayUrl ? '#faf6f0' : (theme.bgColor || '#ffffff'),
+                                    borderRadius: 6,
+                                    border: '1px solid #e5d9cf',
+                                    boxShadow: '0 2px 6px rgba(64,33,20,0.08)',
+                                    overflow: 'hidden',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  }}
+                                >
+                                  {theme.overlayUrl ? (
+                                    <img
+                                      alt={theme.name}
+                                      src={theme.overlayUrl}
+                                      style={{
+                                        width: '100%',
+                                        height: '100%',
+                                        objectFit: 'contain',
+                                        display: 'block',
+                                      }}
+                                    />
+                                  ) : null}
+                                </div>
+
+                                {isSelected && (
+                                  <div
+                                    style={{
+                                      position: 'absolute',
+                                      right: -6,
+                                      top: -6,
+                                      width: 26,
+                                      height: 26,
+                                      pointerEvents: 'none',
+                                      zIndex: 20,
+                                    }}
+                                    data-node-id="0:345"
+                                  >
+                                    <img
+                                      alt=""
+                                      src={`${REFERENCE_ASSET_BASE}f_frame6.svg`}
+                                      style={{
+                                        width: '100%',
+                                        height: '100%',
+                                        display: 'block',
+                                      }}
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Thanh cuộn dọc tách riêng để điều hướng Frame ngang rõ ràng và không đè thumbnail */}
+                        <div
+                          data-scrollbar="landscape"
+                          style={{
+                            flexShrink: 0,
+                            width: 24,
+                            margin: '8px 0',
+                            borderRadius: 999,
+                            background: '#f7f1eb',
+                            border: '1px solid #e9ddd3',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            padding: '4px 0',
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className="interactive-btn"
+                            aria-label="Cuộn frame ngang lên"
+                            onClick={() =>
+                              landscapeTrackRef.current?.scrollBy({ top: -118, behavior: 'smooth' })
+                            }
+                            style={{
+                              width: 20,
+                              height: 20,
+                              border: 'none',
+                              background: 'transparent',
+                              color: '#785c4f',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              cursor: 'pointer',
+                              flexShrink: 0,
+                              padding: 0,
+                            }}
+                          >
+                            <ChevronUp size={15} strokeWidth={2.2} />
+                          </button>
+
+                          <div
+                            style={{
+                              position: 'relative',
+                              flex: 1,
+                              width: 8,
+                              margin: '4px 0',
+                              borderRadius: 999,
+                              background: '#ece2d9',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            <div
+                              style={{
+                                position: 'absolute',
+                                left: 0,
+                                right: 0,
+                                top: `${landscapeScrollMetrics.thumbTopPct}%`,
+                                height: `${landscapeScrollMetrics.thumbHeightPct}%`,
+                                borderRadius: 999,
+                                background: '#a7988f',
+                                transition: 'top 0.12s ease-out, height 0.12s ease-out',
+                              }}
+                            />
+                          </div>
+
+                          <button
+                            type="button"
+                            className="interactive-btn"
+                            aria-label="Cuộn frame ngang xuống"
+                            onClick={() =>
+                              landscapeTrackRef.current?.scrollBy({ top: 118, behavior: 'smooth' })
+                            }
+                            style={{
+                              width: 20,
+                              height: 20,
+                              border: 'none',
+                              background: 'transparent',
+                              color: '#785c4f',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              cursor: 'pointer',
+                              flexShrink: 0,
+                              padding: 0,
+                            }}
+                          >
+                            <ChevronDown size={15} strokeWidth={2.2} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : props.themes && props.themes.length > 0 ? (() => {
+                  const total = props.themes.length;
+                  return (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: 24,
+                        right: 24,
+                        top: 66,
+                        bottom: 16,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 12,
+                      }}
+                    >
                       <button
                         type="button"
                         className="interactive-btn"
+                        aria-label="Frame trước"
                         onClick={() =>
                           setSelectedFrameIdx((i) => (i - 1 + total) % total)
                         }
                         style={{
-                          position: 'absolute',
-                          left: 22,
-                          top: 169,
+                          flexShrink: 0,
                           width: 36,
                           height: 36,
-                          borderRadius: 18,
-                          background: '#fdf5ed',
-                          border: 'none',
-                          fontFamily: 'var(--font-sans)',
-                          fontSize: 32,
+                          borderRadius: '50%',
+                          background: '#ffffff',
+                          border: '1.5px solid #e6d9cf',
+                          boxShadow: '0 2px 6px rgba(101,49,37,0.08)',
                           color: '#653125',
                           display: 'flex',
                           alignItems: 'center',
@@ -3072,26 +3702,132 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                         }}
                         data-node-id="0:359"
                       >
-                        ‹
+                        <ChevronLeft size={20} strokeWidth={2} />
                       </button>
+
+                      <div
+                        ref={frameTrackRef}
+                        className="reference-frame-track"
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          height: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 16,
+                          overflowX: 'auto',
+                          overflowY: 'hidden',
+                          padding: '14px 12px',
+                          scrollBehavior: 'smooth',
+                        }}
+                      >
+                        {props.themes.map((theme, actualIdx) => {
+                          const isSelected = actualIdx === selectedFrameIdx;
+                          const isLandscape = theme.orientation === 'landscape';
+                          const slotWidth = isLandscape ? 248 : theme.is2x6 ? 112 : 128;
+                          const cardWidth = isLandscape ? 218 : theme.is2x6 ? 70 : 104;
+                          const cardAspect = isLandscape
+                            ? '3616 / 1200'
+                            : theme.is2x6
+                              ? '1200 / 3616'
+                              : '2 / 3';
+                          return (
+                            <div
+                              key={theme.id}
+                              data-frame-idx={actualIdx}
+                              data-orientation={isLandscape ? 'landscape' : 'portrait'}
+                              data-selected={isSelected ? 'true' : 'false'}
+                              className={`interactive-card ${isSelected ? 'brush-border-brown' : ''}`}
+                              onClick={() => setSelectedFrameIdx(actualIdx)}
+                              style={{
+                                position: 'relative',
+                                flexShrink: 0,
+                                width: slotWidth,
+                                height: isLandscape ? 148 : 230,
+                                borderRadius: 14,
+                                background: isSelected ? '#fdf5ed' : 'transparent',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: isLandscape ? 10 : 0,
+                                padding: isLandscape ? '12px 14px' : '8px',
+                                transition: 'background-color 0.2s ease',
+                              }}
+                            >
+                              <div
+                                style={{
+                                  width: cardWidth,
+                                  aspectRatio: cardAspect,
+                                  height: 'auto',
+                                  background: theme.overlayUrl ? '#faf6f0' : (theme.bgColor || '#ffffff'),
+                                  borderRadius: isLandscape ? 6 : 8,
+                                  border: '1px solid #e5d9cf',
+                                  overflow: 'hidden',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {theme.overlayUrl ? (
+                                  <img
+                                    alt={theme.name}
+                                    src={theme.overlayUrl}
+                                    style={{
+                                      width: '100%',
+                                      height: '100%',
+                                      objectFit: 'contain',
+                                      display: 'block',
+                                    }}
+                                  />
+                                ) : null}
+                              </div>
+
+                              {isSelected && (
+                                <div
+                                  style={{
+                                    position: 'absolute',
+                                    right: -8,
+                                    top: -8,
+                                    width: 32,
+                                    height: 32,
+                                    pointerEvents: 'none',
+                                    zIndex: 20,
+                                  }}
+                                  data-node-id="0:345"
+                                >
+                                  <img
+                                    alt=""
+                                    src={`${REFERENCE_ASSET_BASE}f_frame6.svg`}
+                                    style={{
+                                      width: '100%',
+                                      height: '100%',
+                                      display: 'block',
+                                    }}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
 
                       <button
                         type="button"
                         className="interactive-btn"
+                        aria-label="Frame tiếp theo"
                         onClick={() =>
                           setSelectedFrameIdx((i) => (i + 1) % total)
                         }
                         style={{
-                          position: 'absolute',
-                          left: 966,
-                          top: 169,
+                          flexShrink: 0,
                           width: 36,
                           height: 36,
-                          borderRadius: 18,
-                          background: '#fdf5ed',
-                          border: 'none',
-                          fontFamily: 'var(--font-sans)',
-                          fontSize: 32,
+                          borderRadius: '50%',
+                          background: '#ffffff',
+                          border: '1.5px solid #e6d9cf',
+                          boxShadow: '0 2px 6px rgba(101,49,37,0.08)',
                           color: '#653125',
                           display: 'flex',
                           alignItems: 'center',
@@ -3100,9 +3836,9 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                         }}
                         data-node-id="0:361"
                       >
-                        ›
+                        <ChevronRight size={20} strokeWidth={2} />
                       </button>
-                    </>
+                    </div>
                   );
                 })() : (
                 <>
@@ -3262,10 +3998,10 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 className="brush-border-brown"
                 style={{
                   position: 'absolute',
-                  left: 700,
-                  top: 680.27,
+                  left: 780,
+                  top: hasMixedOrientations ? 684 : 656,
                   width: 1030,
-                  height: 196,
+                  height: hasMixedOrientations ? 188 : 196,
                   background: '#ffffff',
                   borderRadius: 20,
                   boxShadow: '0px 4px 12px 0px rgba(64,33,20,0.08)',
@@ -3278,7 +4014,7 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                   style={{
                     position: 'absolute',
                     left: 33,
-                    top: 30.16,
+                    top: hasMixedOrientations ? 22 : 30.16,
                     width: 800,
                     fontFamily: 'var(--font-sans)',
                     fontSize: 30,
@@ -3294,7 +4030,7 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                   style={{
                     position: 'absolute',
                     left: 33,
-                    top: 89.31,
+                    top: hasMixedOrientations ? 80 : 89.31,
                     width: 924,
                     height: 64,
                     display: 'flex',
@@ -3409,6 +4145,9 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                   })}
                 </div>
               </div>
+              </>
+              );
+              })()}
             </div>
 
             <div className="bottom-bar-adaptive">
@@ -3437,6 +4176,460 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 </span>
               </button>
             </div>
+
+            {/* Popup mở rộng xem toàn bộ các frame kích thước lớn (cuộn từ trên xuống dưới, làm mờ phần màn hình còn lại) */}
+            {isFrameExpandOpen &&
+              screen === 'frame-filter' &&
+              props.themes &&
+              props.themes.length > 0 &&
+              (() => {
+                const allModalThemes = props.themes;
+                const modalPortraits = allModalThemes
+                  .map((theme, actualIdx) => ({ theme, actualIdx }))
+                  .filter((item) => item.theme.orientation !== 'landscape');
+                const modalLandscapes = allModalThemes
+                  .map((theme, actualIdx) => ({ theme, actualIdx }))
+                  .filter((item) => item.theme.orientation === 'landscape');
+                const modalHasMixed =
+                  modalPortraits.length > 0 && modalLandscapes.length > 0;
+
+                const handlePickFromModal = (actualIdx: number) => {
+                  setSelectedFrameIdx(actualIdx);
+                  setIsFrameExpandOpen(false);
+                };
+
+                return (
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Tất cả khung ảnh"
+                    data-expand-frames-modal="true"
+                    onClick={() => setIsFrameExpandOpen(false)}
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      zIndex: 120,
+                      background: 'rgba(38, 19, 13, 0.42)',
+                      backdropFilter: 'blur(10px)',
+                      WebkitBackdropFilter: 'blur(10px)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: 44,
+                    }}
+                  >
+                    <div
+                      className="brush-border-brown"
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        position: 'relative',
+                        width: '100%',
+                        maxWidth: 1520,
+                        height: '100%',
+                        maxHeight: 920,
+                        borderRadius: 28,
+                        background: '#fdf5ed',
+                        boxShadow: '0 24px 64px rgba(38, 19, 13, 0.30)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          padding: '22px 32px 18px',
+                          borderBottom: '1.5px solid #eaded5',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          flexShrink: 0,
+                          background: '#ffffff',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <Film size={26} strokeWidth={1.9} color="#653125" aria-hidden="true" />
+                            <h2
+                              style={{
+                                fontFamily: 'var(--font-serif)',
+                                fontWeight: 600,
+                                fontSize: 32,
+                                letterSpacing: '-1.2px',
+                                color: '#653125',
+                                margin: 0,
+                              }}
+                            >
+                              Tất cả khung ảnh
+                            </h2>
+                          </div>
+                          <span
+                            style={{
+                              fontFamily: 'var(--font-sans)',
+                              fontSize: 16,
+                              color: '#8a6d5e',
+                            }}
+                          >
+                            Chạm vào khung để chọn
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="interactive-btn"
+                          data-close-expand-frames-btn="true"
+                          aria-label="Đóng xem tất cả frame"
+                          onClick={() => setIsFrameExpandOpen(false)}
+                          style={{
+                            width: 44,
+                            height: 44,
+                            borderRadius: '50%',
+                            background: '#fdf5ed',
+                            border: '1.5px solid #dfd0c4',
+                            color: '#653125',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <X size={22} strokeWidth={2.2} />
+                        </button>
+                      </div>
+
+                      <div
+                        className="reference-frame-track-y"
+                        data-expand-frames-scroll="true"
+                        style={{
+                          flex: 1,
+                          minHeight: 0,
+                          overflowY: 'auto',
+                          overflowX: 'hidden',
+                          padding: '26px 36px 36px',
+                        }}
+                      >
+                        {modalHasMixed ? (
+                          <>
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 8,
+                                marginBottom: 16,
+                              }}
+                            >
+                              <span
+                                aria-hidden="true"
+                                style={{
+                                  width: 8,
+                                  height: 8,
+                                  borderRadius: '50%',
+                                  background: '#653125',
+                                }}
+                              />
+                              <h3
+                                style={{
+                                  fontFamily: 'var(--font-sans)',
+                                  fontWeight: 600,
+                                  fontSize: 20,
+                                  color: '#653125',
+                                  margin: 0,
+                                }}
+                              >
+                                Frame dọc
+                              </h3>
+                            </div>
+
+                            <div
+                              style={{
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+                                gap: 20,
+                              }}
+                            >
+                              {modalPortraits.map(({ theme, actualIdx }) => {
+                                const isSelected = actualIdx === selectedFrameIdx;
+                                return (
+                                  <div
+                                    key={theme.id}
+                                    data-modal-frame-idx={actualIdx}
+                                    data-modal-selected={isSelected ? 'true' : 'false'}
+                                    className={`interactive-card ${isSelected ? 'brush-border-brown' : ''}`}
+                                    onClick={() => handlePickFromModal(actualIdx)}
+                                    style={{
+                                      position: 'relative',
+                                      borderRadius: 16,
+                                      background: isSelected ? '#ffffff' : 'rgba(255, 255, 255, 0.58)',
+                                      border: isSelected ? 'none' : '1px solid #eaded5',
+                                      padding: 14,
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      transition: 'background-color 0.2s ease, transform 0.2s ease',
+                                    }}
+                                  >
+                                    <div
+                                      style={{
+                                        width: '100%',
+                                        maxWidth: 146,
+                                        aspectRatio: '1200 / 3616',
+                                        background: theme.overlayUrl ? '#faf6f0' : (theme.bgColor || '#ffffff'),
+                                        borderRadius: 8,
+                                        border: '1px solid #e5d9cf',
+                                        boxShadow: '0 4px 12px rgba(64,33,20,0.10)',
+                                        overflow: 'hidden',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                      }}
+                                    >
+                                      {theme.overlayUrl ? (
+                                        <img
+                                          alt={theme.name}
+                                          src={theme.overlayUrl}
+                                          style={{
+                                            width: '100%',
+                                            height: '100%',
+                                            objectFit: 'contain',
+                                            display: 'block',
+                                          }}
+                                        />
+                                      ) : null}
+                                    </div>
+
+                                    {isSelected && (
+                                      <div
+                                        style={{
+                                          position: 'absolute',
+                                          right: -8,
+                                          top: -8,
+                                          width: 32,
+                                          height: 32,
+                                          pointerEvents: 'none',
+                                          zIndex: 20,
+                                        }}
+                                      >
+                                        <img
+                                          alt=""
+                                          src={`${REFERENCE_ASSET_BASE}f_frame6.svg`}
+                                          style={{ width: '100%', height: '100%', display: 'block' }}
+                                        />
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            <div
+                              aria-hidden="true"
+                              style={{
+                                borderTop: '1.5px solid #eaded5',
+                                margin: '28px 0 24px',
+                              }}
+                            />
+
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 8,
+                                marginBottom: 16,
+                              }}
+                            >
+                              <span
+                                aria-hidden="true"
+                                style={{
+                                  width: 8,
+                                  height: 8,
+                                  borderRadius: '50%',
+                                  background: '#653125',
+                                }}
+                              />
+                              <h3
+                                style={{
+                                  fontFamily: 'var(--font-sans)',
+                                  fontWeight: 600,
+                                  fontSize: 20,
+                                  color: '#653125',
+                                  margin: 0,
+                                }}
+                              >
+                                Frame ngang
+                              </h3>
+                            </div>
+
+                            <div
+                              style={{
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                                gap: 22,
+                              }}
+                            >
+                              {modalLandscapes.map(({ theme, actualIdx }) => {
+                                const isSelected = actualIdx === selectedFrameIdx;
+                                return (
+                                  <div
+                                    key={theme.id}
+                                    data-modal-frame-idx={actualIdx}
+                                    data-modal-selected={isSelected ? 'true' : 'false'}
+                                    className={`interactive-card ${isSelected ? 'brush-border-brown' : ''}`}
+                                    onClick={() => handlePickFromModal(actualIdx)}
+                                    style={{
+                                      position: 'relative',
+                                      borderRadius: 16,
+                                      background: isSelected ? '#ffffff' : 'rgba(255, 255, 255, 0.58)',
+                                      border: isSelected ? 'none' : '1px solid #eaded5',
+                                      padding: 14,
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      transition: 'background-color 0.2s ease, transform 0.2s ease',
+                                    }}
+                                  >
+                                    <div
+                                      style={{
+                                        width: '100%',
+                                        aspectRatio: '3616 / 1200',
+                                        background: theme.overlayUrl ? '#faf6f0' : (theme.bgColor || '#ffffff'),
+                                        borderRadius: 8,
+                                        border: '1px solid #e5d9cf',
+                                        boxShadow: '0 4px 12px rgba(64,33,20,0.10)',
+                                        overflow: 'hidden',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                      }}
+                                    >
+                                      {theme.overlayUrl ? (
+                                        <img
+                                          alt={theme.name}
+                                          src={theme.overlayUrl}
+                                          style={{
+                                            width: '100%',
+                                            height: '100%',
+                                            objectFit: 'contain',
+                                            display: 'block',
+                                          }}
+                                        />
+                                      ) : null}
+                                    </div>
+
+                                    {isSelected && (
+                                      <div
+                                        style={{
+                                          position: 'absolute',
+                                          right: -8,
+                                          top: -8,
+                                          width: 32,
+                                          height: 32,
+                                          pointerEvents: 'none',
+                                          zIndex: 20,
+                                        }}
+                                      >
+                                        <img
+                                          alt=""
+                                          src={`${REFERENCE_ASSET_BASE}f_frame6.svg`}
+                                          style={{ width: '100%', height: '100%', display: 'block' }}
+                                        />
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </>
+                        ) : (
+                          <div
+                            style={{
+                              display: 'grid',
+                              gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                              gap: 24,
+                            }}
+                          >
+                            {allModalThemes.map((theme, actualIdx) => {
+                              const isSelected = actualIdx === selectedFrameIdx;
+                              const isLandscape = theme.orientation === 'landscape';
+                              const aspect = isLandscape
+                                ? '3616 / 1200'
+                                : theme.is2x6
+                                  ? '1200 / 3616'
+                                  : '2 / 3';
+                              return (
+                                <div
+                                  key={theme.id}
+                                  data-modal-frame-idx={actualIdx}
+                                  data-modal-selected={isSelected ? 'true' : 'false'}
+                                  className={`interactive-card ${isSelected ? 'brush-border-brown' : ''}`}
+                                  onClick={() => handlePickFromModal(actualIdx)}
+                                  style={{
+                                    position: 'relative',
+                                    borderRadius: 16,
+                                    background: isSelected ? '#ffffff' : 'rgba(255, 255, 255, 0.58)',
+                                    border: isSelected ? 'none' : '1px solid #eaded5',
+                                    padding: 16,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  }}
+                                >
+                                  <div
+                                    style={{
+                                      width: '100%',
+                                      maxWidth: 240,
+                                      aspectRatio: aspect,
+                                      background: theme.overlayUrl ? '#faf6f0' : (theme.bgColor || '#ffffff'),
+                                      borderRadius: 8,
+                                      border: '1px solid #e5d9cf',
+                                      boxShadow: '0 4px 12px rgba(64,33,20,0.10)',
+                                      overflow: 'hidden',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                    }}
+                                  >
+                                    {theme.overlayUrl ? (
+                                      <img
+                                        alt={theme.name}
+                                        src={theme.overlayUrl}
+                                        style={{
+                                          width: '100%',
+                                          height: '100%',
+                                          objectFit: 'contain',
+                                          display: 'block',
+                                        }}
+                                      />
+                                    ) : null}
+                                  </div>
+
+                                  {isSelected && (
+                                    <div
+                                      style={{
+                                        position: 'absolute',
+                                        right: -8,
+                                        top: -8,
+                                        width: 32,
+                                        height: 32,
+                                        pointerEvents: 'none',
+                                        zIndex: 20,
+                                      }}
+                                    >
+                                      <img
+                                        alt=""
+                                        src={`${REFERENCE_ASSET_BASE}f_frame6.svg`}
+                                        style={{ width: '100%', height: '100%', display: 'block' }}
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
             {/* ============================================================
                 SCREEN 7 OVERLAY: ĐANG IN ẢNH (node-id="10:23", Loading Screen "11:94")

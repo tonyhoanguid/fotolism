@@ -32,11 +32,21 @@ export type AdminTab = 'overview' | 'hardware' | 'system'
 
 export const AdminScreen: React.FC = () => {
     // Store
-    const { setScreen, eventConfig, deviceConfig, cameraType, isKioskLocked } =
-        useAppStore()
+    const {
+        setScreen,
+        clearSession,
+        eventConfig,
+        deviceConfig,
+        cameraType,
+        isKioskLocked,
+        adminPreAuthenticated,
+        adminReturnScreen,
+        clearAdminAuthHandoff,
+    } = useAppStore()
 
-    // Authentication
+    // Authentication (tự mở thẳng nếu vừa xác thực PIN từ nút cài đặt mờ toàn cục)
     const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+        if (adminPreAuthenticated) return true
         if (
             typeof window !== 'undefined' &&
             window.location.search.includes('auth=1')
@@ -45,6 +55,21 @@ export const AdminScreen: React.FC = () => {
         }
         return false
     })
+
+    useEffect(() => {
+        if (adminPreAuthenticated) {
+            clearAdminAuthHandoff()
+        }
+    }, [adminPreAuthenticated, clearAdminAuthHandoff])
+
+    const handleExitAdmin = () => {
+        if (!deviceConfig?.device_token && adminReturnScreen === 'activate') {
+            setScreen('activate')
+            return
+        }
+        clearSession()
+        setScreen('idle')
+    }
     const [pinCode, setPinCode] = useState<string>('')
     const [pinError, setPinError] = useState<boolean>(false)
 
@@ -596,7 +621,7 @@ export const AdminScreen: React.FC = () => {
 
                     <button
                         className="pin-pad-back-btn"
-                        onClick={() => setScreen('idle')}
+                        onClick={handleExitAdmin}
                     >
                         Quay lại màn hình chính
                     </button>
@@ -639,7 +664,7 @@ export const AdminScreen: React.FC = () => {
 
                     <button
                         className="header-exit-btn"
-                        onClick={() => setScreen('idle')}
+                        onClick={handleExitAdmin}
                         title="Thoát khỏi trang quản trị"
                     >
                         <LogOut size={20} strokeWidth={2.2} />

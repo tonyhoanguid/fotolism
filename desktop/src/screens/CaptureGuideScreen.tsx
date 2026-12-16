@@ -157,8 +157,8 @@ export default function CaptureGuideScreen() {
               {
                   num: '02',
                   icon: 'timer',
-                  title: 'Chọn đếm ngược trước tấm đầu',
-                  desc: 'Bạn có thể chọn 8s hoặc 5s ở cạnh màn chụp trước khi chụp tấm số 1 (sau tấm 1 sẽ khóa).',
+                  title: 'Chọn thời gian đếm ngược',
+                  desc: 'Bạn có thể chọn hoặc đổi giữa 8s và 5s ở cạnh nút chụp trước mỗi lượt chụp bất kỳ.',
                   tag: '8s • 5s',
               },
               {

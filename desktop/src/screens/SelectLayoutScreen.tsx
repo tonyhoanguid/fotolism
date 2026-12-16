@@ -86,12 +86,28 @@ export default function SelectLayoutScreen() {
             THEME_OPTIONS.find((t) => t.frameSize === config.frameSize) ||
             THEME_OPTIONS[0]
 
-        useAppStore.setState({
-            selectedFrameSize: config.frameSize,
-            selectedLayout: config.layout,
-            selectedCategory: (config.layout.photosCount as any) || 4,
-            selectedCopies: config.defaultCopies,
-            selectedTheme: defaultTheme,
+        useAppStore.setState((state) => {
+            const isSameLayout =
+                state.selectedLayout.id === config.layout.id &&
+                state.selectedFrameSize === config.frameSize
+            const nextCopies = isSameLayout
+                ? state.selectedCopies
+                : config.defaultCopies
+            return {
+                selectedFrameSize: config.frameSize,
+                selectedLayout: config.layout,
+                selectedCategory: (config.layout.photosCount as any) || 4,
+                selectedCopies: nextCopies,
+                selectedTheme: defaultTheme,
+                session: state.session
+                    ? {
+                          ...state.session,
+                          selectedFrameSize: config.frameSize,
+                          selectedLayout: config.layout,
+                          selectedTheme: defaultTheme,
+                      }
+                    : state.session,
+            }
         })
     }
 

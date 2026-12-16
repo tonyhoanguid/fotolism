@@ -22,6 +22,13 @@ export type CaptureMode = 'photobooth' | 'selfbooth'
 export interface NavigationSlice {
     screen: AppScreen
     setScreen: (screen: AppScreen) => void
+    adminPreAuthenticated: boolean
+    adminReturnScreen: AppScreen | null
+    openAdminSettings: (options?: {
+        preAuthenticated?: boolean
+        returnScreen?: AppScreen | null
+    }) => void
+    clearAdminAuthHandoff: () => void
     isKioskLocked: boolean
     setIsKioskLocked: (locked: boolean) => void
     boothMode: BoothMode
@@ -35,7 +42,23 @@ export const createNavigationSlice: StateCreator<
     NavigationSlice
 > = (set) => ({
     screen: 'welcome',
-    setScreen: (screen) => set({ screen }),
+    setScreen: (screen) =>
+        set((state: NavigationSlice) => ({
+            screen,
+            adminPreAuthenticated:
+                screen === 'admin' ? state.adminPreAuthenticated : false,
+            adminReturnScreen:
+                screen === 'admin' ? state.adminReturnScreen : null,
+        })),
+    adminPreAuthenticated: false,
+    adminReturnScreen: null,
+    openAdminSettings: (options) =>
+        set({
+            screen: 'admin',
+            adminPreAuthenticated: Boolean(options?.preAuthenticated),
+            adminReturnScreen: options?.returnScreen ?? null,
+        }),
+    clearAdminAuthHandoff: () => set({ adminPreAuthenticated: false }),
     isKioskLocked: false,
     setIsKioskLocked: (isKioskLocked) => set({ isKioskLocked }),
     boothMode: 'unattended',

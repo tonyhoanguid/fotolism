@@ -46,3 +46,51 @@
     width: 100%;
     height: 100%;
 }
+
+/* Nút cài đặt mờ cố định góc trên phải trên tất cả các màn hình */
+.global-admin-settings-btn {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    z-index: 9500;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    cursor: pointer;
+    opacity: 0.34;
+    transition:
+        opacity 0.2s ease,
+        background-color 0.2s ease,
+        transform 0.2s ease;
+}
+
+.global-admin-settings-btn.is-light {
+    color: #653125;
+    background: rgba(101, 49, 37, 0.06);
+    border: 1px solid rgba(101, 49, 37, 0.14);
+}
+
+.global-admin-settings-btn.is-dark {
+    color: #f6f3e8;
+    background: rgba(246, 243, 232, 0.08);
+    border: 1px solid rgba(246, 243, 232, 0.16);
+}
+
+.global-admin-settings-btn:hover,
+.global-admin-settings-btn:focus-visible {
+    opacity: 0.88;
+    outline: none;
+}
+
+.global-admin-settings-btn:active {
+    opacity: 1;
+    transform: scale(0.94);
+}
+
+.global-admin-settings-modal-host .numeric-modal-overlay {
+    z-index: 10050;
+}

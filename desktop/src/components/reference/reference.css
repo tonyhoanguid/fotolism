@@ -510,6 +510,33 @@
   border: 1.2px solid rgba(20, 110, 64, 0.55);
 }
 
+.reference-kiosk .reference-frame-track {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.reference-kiosk .reference-frame-track::-webkit-scrollbar {
+  display: none;
+}
+
+.reference-kiosk .reference-frame-track-y {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(101, 49, 37, 0.28) transparent;
+}
+
+.reference-kiosk .reference-frame-track-y::-webkit-scrollbar {
+  width: 5px;
+}
+
+.reference-kiosk .reference-frame-track-y::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.reference-kiosk .reference-frame-track-y::-webkit-scrollbar-thumb {
+  background: rgba(101, 49, 37, 0.28);
+  border-radius: 999px;
+}
+
 /* Floating step navigator bar for testing & previewing all 7 frames */
 .reference-kiosk .floating-step-dock {
   position: fixed;

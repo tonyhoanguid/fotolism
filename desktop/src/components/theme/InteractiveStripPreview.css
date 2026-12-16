@@ -49,6 +49,12 @@
     max-width: 280px;
 }
 
+.interactive-strip-preview.strip-2x6-landscape-view {
+    width: 100%;
+    max-width: 616px;
+    height: auto;
+}
+
 .interactive-strip-preview.postcard-4x6-view {
     height: calc(100vh - 220px);
     width: calc((100vh - 220px) * 2 / 3);

@@ -106,7 +106,13 @@ export const FrameCarousel: React.FC<FrameCarouselProps> = ({
 
                                     {/* Khung dải mini thể hiện màu sắc / phong cách */}
                                     <div
-                                        className={`frame-mini-item frame-style-${theme.id} ${isGrid ? 'layout-4x6' : 'layout-2x6'}`}
+                                        className={`frame-mini-item frame-style-${theme.id} ${
+                                            isGrid
+                                                ? 'layout-4x6'
+                                                : theme.orientation === 'landscape'
+                                                  ? 'layout-2x6-landscape'
+                                                  : 'layout-2x6'
+                                        }`}
                                         style={{
                                             backgroundColor: theme.bgColor,
                                             borderColor: theme.borderColor,

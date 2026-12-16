@@ -121,16 +121,33 @@ export const InteractiveStripPreview: React.FC<
     onPointerUp,
     onWheel,
 }) => {
+        const isLandscape2x6 =
+            is2x6 &&
+            (selectedTheme?.orientation === 'landscape' ||
+                Boolean(
+                    selectedTheme?.canvasWidth &&
+                        selectedTheme?.canvasHeight &&
+                        selectedTheme.canvasWidth > selectedTheme.canvasHeight
+                ))
+        const previewW =
+            selectedTheme?.canvasWidth ||
+            (isLandscape2x6 ? 3616 : is2x6 ? 1200 : 2400)
+        const previewH =
+            selectedTheme?.canvasHeight || (isLandscape2x6 ? 1200 : 3600)
+
         return (
             <div className="interactive-strip-preview-wrapper animate-pop">
                 <div
-                    className={`interactive-strip-preview ${selectedFrameSize === '2x6'
-                            ? 'strip-2x6-view'
-                            : 'postcard-4x6-view'
-                        } ${selectedTheme?.overlayUrl ? 'has-custom-overlay' : ''}`}
+                    className={`interactive-strip-preview ${
+                        isLandscape2x6
+                            ? 'strip-2x6-landscape-view'
+                            : selectedFrameSize === '2x6'
+                              ? 'strip-2x6-view'
+                              : 'postcard-4x6-view'
+                    } ${selectedTheme?.overlayUrl ? 'has-custom-overlay' : ''}`}
                     style={{
                         position: 'relative',
-                        aspectRatio: is2x6 ? '1200 / 3600' : '2400 / 3600',
+                        aspectRatio: `${previewW} / ${previewH}`,
                         background:
                             selectedTheme?.bgGradient ||
                             selectedTheme?.bgColor ||

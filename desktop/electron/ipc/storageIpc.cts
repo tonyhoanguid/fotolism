@@ -19,7 +19,8 @@ import { assertEnhancedFile, enhancedFinalPath, rawSessionPath } from '../enhanc
 function ensureLocalThumbnail(
     originalPath: string,
     sessionId: string,
-    preferredFileName?: string
+    preferredFileName?: string,
+    forceRegenerate = false
 ): { filePath: string; fileName: string } | null {
     try {
         if (!originalPath || !fs.existsSync(originalPath)) return null
@@ -37,8 +38,12 @@ function ensureLocalThumbnail(
         const thumbFileName = `${baseName}.jpg`
         const thumbPath = path.join(thumbDir, thumbFileName)
 
-        if (fs.existsSync(thumbPath) && fs.statSync(thumbPath).size > 0) {
-            return { filePath: thumbPath, fileName: thumbFileName }
+        if (!forceRegenerate && fs.existsSync(thumbPath)) {
+            const thumbStat = fs.statSync(thumbPath)
+            const srcStat = fs.statSync(originalPath)
+            if (thumbStat.size > 0 && thumbStat.mtimeMs >= srcStat.mtimeMs) {
+                return { filePath: thumbPath, fileName: thumbFileName }
+            }
         }
 
         const img = nativeImage.createFromPath(originalPath)
@@ -388,18 +393,18 @@ export function registerStorageIpc(): void {
             const mainTaskId = `task_${sessionId}_${file.imageId}`
             const existingMain = existingTasksById.get(mainTaskId)
 
+            let isMainFileUpdated = false
             if (!seenTaskIds.has(file.imageId)) {
                 seenTaskIds.add(file.imageId)
                 const stat = fs.statSync(file.filePath)
-                const isFinalUpdated =
-                    Boolean(file.isFinal) &&
+                isMainFileUpdated =
                     existingMain?.status === 'UPLOADED' &&
                     (existingMain.size_bytes !== stat.size ||
                         existingMain.file_path !== file.filePath)
-                // Bỏ qua nếu ảnh này đã được đẩy xong hoặc đang đẩy lên R2 trong lúc chụp (trừ khi ảnh Final vừa kết xuất lại)
+                // Bỏ qua nếu ảnh này đã được đẩy xong hoặc đang đẩy lên R2 và tệp nguồn không đổi (cho phép ghi đè nếu vừa áp filter mới hoặc kết xuất lại Final)
                 const alreadyHandled =
                     existingMain &&
-                    !isFinalUpdated &&
+                    !isMainFileUpdated &&
                     (existingMain.status === 'UPLOADED' ||
                         existingMain.status === 'UPLOADING')
                 if (!alreadyHandled) {
@@ -442,6 +447,7 @@ export function registerStorageIpc(): void {
                 const existingThumb = existingTasksById.get(thumbTaskId)
                 const thumbAlreadyHandled =
                     existingThumb &&
+                    !isMainFileUpdated &&
                     (existingThumb.status === 'UPLOADED' ||
                         existingThumb.status === 'UPLOADING')
 
@@ -449,7 +455,8 @@ export function registerStorageIpc(): void {
                     const thumb = ensureLocalThumbnail(
                         file.filePath,
                         sessionId,
-                        targetName
+                        targetName,
+                        isMainFileUpdated
                     )
                     if (thumb) {
                         seenTaskIds.add(thumbId)
@@ -1143,6 +1150,8 @@ export function registerStorageIpc(): void {
                     rawPath?: string
                     enhancedPath?: string
                     dataUrl?: string
+                    filteredPath?: string
+                    filteredDataUrl?: string
                     fileName: string // e.g. fotolism_shot_1.jpg
                 }>
             }
@@ -1306,10 +1315,51 @@ export function registerStorageIpc(): void {
                         if (!fs.existsSync(finalTarget)) {
                             throw new Error(`Ảnh chưa lưu đầy đủ: ${shotBaseName}`)
                         }
-                        if (fs.existsSync(finalTarget)) {
+
+                        // Nếu phiên Photobooth đã áp bộ lọc màu (B&W / Vintage) lên ảnh lẻ,
+                        // lưu bản đã lọc thành tệp riêng trong final/ (vẫn giữ nguyên raw/ và ảnh AI enhanced gốc) rồi ưu tiên đẩy bản lọc lên Cloud R2.
+                        let uploadTarget = finalTarget
+                        const cleanFiltered = cleanFilePath(s.filteredPath)
+                        const filteredBaseName = `fotolism_filtered_${i + 1}.jpg`
+                        const filteredTarget = path.join(finalDir, filteredBaseName)
+                        if (cleanFiltered && fs.existsSync(cleanFiltered)) {
+                            if (
+                                path.resolve(path.dirname(cleanFiltered)) ===
+                                path.resolve(finalDir)
+                            ) {
+                                uploadTarget = cleanFiltered
+                            } else {
+                                fs.copyFileSync(cleanFiltered, filteredTarget)
+                                uploadTarget = filteredTarget
+                            }
+                        } else if (
+                            s.filteredDataUrl &&
+                            s.filteredDataUrl.startsWith('data:')
+                        ) {
+                            try {
+                                const filtBuf = Buffer.from(
+                                    s.filteredDataUrl.replace(
+                                        /^data:[^;]+;base64,/,
+                                        ''
+                                    ),
+                                    'base64'
+                                )
+                                if (filtBuf.length >= 100) {
+                                    fs.writeFileSync(filteredTarget, filtBuf)
+                                    uploadTarget = filteredTarget
+                                }
+                            } catch (filtWriteErr) {
+                                console.warn(
+                                    `[Storage IPC] Lưu ảnh đã lọc màu cho ${shotBaseName} lỗi (dùng bản AI gốc):`,
+                                    filtWriteErr
+                                )
+                            }
+                        }
+
+                        if (fs.existsSync(uploadTarget)) {
                             finalFilesToEnqueue.push({
                                 imageId: s.id || `shot_${i + 1}`,
-                                filePath: finalTarget,
+                                filePath: uploadTarget,
                                 targetFileName: enhancedBaseName,
                                 isFinal: false,
                             })

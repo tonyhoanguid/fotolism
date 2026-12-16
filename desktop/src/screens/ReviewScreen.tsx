@@ -68,6 +68,11 @@ export default function ReviewScreen() {
     const [compositeStripUrl, setCompositeStripUrl] = useState<string>('')
     const [isGeneratingComposite, setIsGeneratingComposite] =
         useState<boolean>(true)
+    const [loadedCompositeRatio, setLoadedCompositeRatio] = useState<{
+        url: string
+        width: number
+        height: number
+    } | null>(null)
 
     // ── Cloud Gallery & Local Session Folder ──
     const [subfolderName] = useState<string>(() => {
@@ -86,6 +91,33 @@ export default function ReviewScreen() {
     const isSelfboothMode = eventConfig.captureMode === 'selfbooth'
 
     const is2x6 = (selectedTheme?.frameSize || selectedFrameSize) === '2x6'
+    const isThemeLandscape =
+        is2x6 &&
+        (selectedTheme?.orientation === 'landscape' ||
+            Boolean(
+                selectedTheme?.canvasWidth &&
+                    selectedTheme?.canvasHeight &&
+                    selectedTheme.canvasWidth > selectedTheme.canvasHeight
+            ))
+    const activeLoadedRatio =
+        loadedCompositeRatio && loadedCompositeRatio.url === compositeStripUrl
+            ? loadedCompositeRatio
+            : null
+    const isLandscapeStrip = activeLoadedRatio
+        ? activeLoadedRatio.width > activeLoadedRatio.height
+        : isThemeLandscape
+    const previewAspectRatio = activeLoadedRatio
+        ? `${activeLoadedRatio.width} / ${activeLoadedRatio.height}`
+        : isLandscapeStrip
+          ? `${selectedTheme?.canvasWidth || 3616} / ${selectedTheme?.canvasHeight || 1200}`
+          : is2x6
+            ? `${selectedTheme?.canvasWidth || 1200} / ${selectedTheme?.canvasHeight || 3616}`
+            : `${selectedTheme?.canvasWidth || 2400} / ${selectedTheme?.canvasHeight || 3600}`
+    const previewPanelVariantClass = isLandscapeStrip
+        ? 'is-landscape'
+        : is2x6
+          ? 'is-portrait-strip'
+          : 'is-postcard-4x6'
 
     // Link đích của mã QR: Customer Gallery trên Cloudflare R2 / CMS (https://fotolism.io.vn/gallery/<10 chữ số>)
     const localSessionFolder = formatLocalSessionFolder(
@@ -743,8 +775,10 @@ export default function ReviewScreen() {
             ) : (
                 /* Main 2-Column Content CHO PHOTOBOOTH */
                 <main className="review-content-pastel">
-                    {/* Left: Photobooth Strip Frame */}
-                    <section className="strip-frame-container review-preview-panel">
+                    {/* Left: Photobooth Strip Frame (khung co giãn theo đúng tỉ lệ frame thành phẩm) */}
+                    <section
+                        className={`strip-frame-container review-preview-panel ${previewPanelVariantClass}`}
+                    >
                         <span className="review-preview-label">KHOẢNH KHẮC CỦA BẠN</span>
                         <div className="frame-preview-wrapper fade-in">
                             {isGeneratingComposite || !compositeStripUrl ? (
@@ -762,19 +796,19 @@ export default function ReviewScreen() {
                             ) : (
                                 <div
                                     className={`review-final-strip-card ${
-                                        selectedFrameSize === '2x6'
-                                            ? 'strip-2x6-view'
-                                            : 'postcard-4x6-view'
+                                        isLandscapeStrip
+                                            ? 'strip-2x6-landscape-view'
+                                            : is2x6
+                                              ? 'strip-2x6-view'
+                                              : 'postcard-4x6-view'
                                     }`}
                                     style={{
                                         position: 'relative',
-                                        aspectRatio: is2x6
-                                            ? '1200 / 3600'
-                                            : '2400 / 3600',
-                                        maxHeight: 'calc(100vh - 215px)',
-                                        borderRadius: '14px',
+                                        aspectRatio: previewAspectRatio,
+                                        borderRadius: '12px',
                                         boxShadow:
-                                            '0 16px 45px rgba(0, 0, 0, 0.16)',
+                                            '0 12px 30px rgba(64, 33, 20, 0.16)',
+                                        border: '1px solid rgba(101, 49, 37, 0.08)',
                                         overflow: 'hidden',
                                         background: '#FAF6F0',
                                         display: 'flex',
@@ -785,12 +819,30 @@ export default function ReviewScreen() {
                                     <img
                                         src={compositeStripUrl}
                                         alt="Dải ảnh in thành phẩm"
+                                        onLoad={(e) => {
+                                            const img = e.currentTarget
+                                            if (
+                                                img.naturalWidth > 0 &&
+                                                img.naturalHeight > 0
+                                            ) {
+                                                setLoadedCompositeRatio((prev) =>
+                                                    prev?.url === compositeStripUrl &&
+                                                    prev?.width === img.naturalWidth &&
+                                                    prev?.height === img.naturalHeight
+                                                        ? prev
+                                                        : {
+                                                              url: compositeStripUrl,
+                                                              width: img.naturalWidth,
+                                                              height: img.naturalHeight,
+                                                          }
+                                                )
+                                            }
+                                        }}
                                         style={{
                                             width: '100%',
                                             height: '100%',
                                             objectFit: 'contain',
                                             display: 'block',
-                                            borderRadius: '14px',
                                         }}
                                     />
                                 </div>

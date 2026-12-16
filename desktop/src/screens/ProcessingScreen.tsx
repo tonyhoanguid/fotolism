@@ -12,6 +12,10 @@ import {
     preparePrintImageForDNP,
 } from '../lib/canvasCompositor'
 import {
+    isCustomColorFilter,
+    renderFilteredShotDataUrl,
+} from '../lib/retroFilter'
+import {
     buildPhotoUrlCandidates,
     fromFileUrl,
     toFileUrl,
@@ -249,15 +253,74 @@ export default function ProcessingScreen() {
                     ? session.selfboothLibrary
                     : photos
 
-            const mediaShots = sourcePhotos.map((p, idx) => ({
-                slotIndex: idx,
-                id: p.id || `shot_${idx + 1}`,
-                fileName: `${isSelfbooth ? FILE_PREFIX_SELF : FILE_PREFIX_SHOT}_${idx + 1}.jpg`,
-                rawPath: p.rawPath,
-                enhancedPath: p.enhancedPath,
-                rawPhotoUrl: p.rawPath,
-                enhancedPhotoUrl: p.enhancedPath,
-            }))
+            // Photobooth: Nếu khách chọn B&W hoặc Vintage, áp filter tuần tự từng ảnh đơn lẻ trước khi đẩy Cloud
+            // (giữ nguyên ảnh gốc trong raw/ và ảnh AI natural trong final/; lỗi filter ở từng ảnh tự fallback về enhancedPath).
+            const shouldApplyFilterToShots =
+                !isSelfbooth && isCustomColorFilter(selectedFilter)
+            const mediaShots: Array<{
+                slotIndex: number
+                id: string
+                fileName: string
+                rawPath?: string
+                enhancedPath?: string
+                rawPhotoUrl?: string
+                enhancedPhotoUrl?: string
+                filteredPath?: string
+                filteredDataUrl?: string
+            }> = []
+
+            for (let idx = 0; idx < sourcePhotos.length; idx++) {
+                const p = sourcePhotos[idx]
+                let filteredPath: string | undefined
+                let filteredDataUrl: string | undefined
+
+                if (shouldApplyFilterToShots && p) {
+                    try {
+                        const candidates = buildPhotoUrlCandidates({
+                            compositedPath: p.enhancedPath,
+                            enhancedPath: p.compositedPath,
+                            rawPath: p.rawPath,
+                        })
+                        const rendered = await renderFilteredShotDataUrl(
+                            candidates,
+                            selectedFilter
+                        )
+                        if (rendered) {
+                            if (!isBrowser && typeof api.storage.savePhoto === 'function') {
+                                const relPath = `sessions\\${sessionId}\\final\\fotolism_filtered_${idx + 1}.jpg`
+                                const saved = await api.storage.savePhoto(
+                                    rendered,
+                                    relPath
+                                )
+                                if (saved?.success && saved?.data?.savedPath) {
+                                    filteredPath = saved.data.savedPath
+                                } else {
+                                    filteredDataUrl = rendered
+                                }
+                            } else {
+                                filteredDataUrl = rendered
+                            }
+                        }
+                    } catch (shotFilterErr) {
+                        console.warn(
+                            `[ProcessingScreen] Không thể áp filter cho ảnh lẻ ${idx + 1}, dùng bản AI gốc:`,
+                            shotFilterErr
+                        )
+                    }
+                }
+
+                mediaShots.push({
+                    slotIndex: idx,
+                    id: p.id || `shot_${idx + 1}`,
+                    fileName: `${isSelfbooth ? FILE_PREFIX_SELF : FILE_PREFIX_SHOT}_${idx + 1}.jpg`,
+                    rawPath: p.rawPath,
+                    enhancedPath: p.enhancedPath,
+                    rawPhotoUrl: p.rawPath,
+                    enhancedPhotoUrl: p.enhancedPath,
+                    ...(filteredPath ? { filteredPath } : {}),
+                    ...(filteredDataUrl ? { filteredDataUrl } : {}),
+                })
+            }
 
             const isTestSession =
                 !isSelfbooth && isTestSessionPin(session?.pinCode || sessionId)

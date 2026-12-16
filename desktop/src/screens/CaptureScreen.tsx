@@ -36,7 +36,7 @@ import { cropImageToAspect } from '../lib/canvasCompositor'
 import { Camera, Palette, Loader2, Clock, Grid3x3, Sun } from 'lucide-react'
 import './CaptureScreen.css'
 import { isPhotoEnhanced } from '../lib/enhanceState'
-import { formatLocalSessionFolder, isTestSessionPin } from '../lib/pinUtils'
+import { formatLocalSessionFolder } from '../lib/pinUtils'
 import {
     fromFileUrl,
     planMissingSlotsWithBackup,
@@ -1254,51 +1254,8 @@ export default function CaptureScreen() {
 
             setSessionPhotos(chosenPhotos)
 
-            // Đẩy các ảnh đơn lẻ đã xử lý AI vào thư mục final/ lên Cloud R2 trước khi sang Frame & Filter
-            const targetSessionId = formatLocalSessionFolder(
-                session?.pinCode || sessionId
-            )
-            const isPhotoboothTest = isTestSessionPin(
-                session?.pinCode || targetSessionId
-            )
-            if (!isPhotoboothTest) {
-                const shotFilesToPush = chosenPhotos
-                    .map((p, idx) => {
-                        const rawSrc = (p.enhancedPath || p.rawPath || '').trim()
-                        if (!rawSrc || rawSrc.startsWith('data:image')) return null
-                        return {
-                            imageId: p.id || `shot_${idx + 1}`,
-                            filePath: rawSrc,
-                            isFinal: false,
-                        }
-                    })
-                    .filter(
-                        (
-                            item
-                        ): item is {
-                            imageId: string
-                            filePath: string
-                            isFinal: boolean
-                        } => item !== null
-                    )
-
-                if (shotFilesToPush.length > 0) {
-                    void api.storage
-                        .enqueueR2Session({
-                            sessionId: targetSessionId,
-                            customerName: session?.customerName || undefined,
-                            sessionType: 'photobooth',
-                            cmsUrl: cloudSyncService.getCmsUrl(),
-                            files: shotFilesToPush,
-                        })
-                        .catch((err) =>
-                            console.warn(
-                                '[CaptureScreen] Early R2 shot upload warning:',
-                                err
-                            )
-                        )
-                }
-            }
+            // Không đẩy sớm ảnh đơn lẻ Photobooth lên Cloud R2 ở bước này để đợi khách chọn xong Filter (Natural / B&W / Vintage)
+            // tại màn Frame & Filter; ProcessingScreen sẽ áp filter đồng bộ lên toàn bộ ảnh lẻ rồi mới đẩy Cloud.
 
             setIsSessionActive(false)
             setScreen('select-theme')
@@ -1848,7 +1805,7 @@ export default function CaptureScreen() {
             <ConnectedReferenceView screen="camera-booth"
                 onNavigate={() => {}}
                 values={{ capturedPhotos: slots.map(photo => photo?.compositedPath || photo?.enhancedPath || photo?.rawPath || null), countdownSetting: countdownSeconds, activeCountdown: isCapturingShot ? currentCountdown : null, isFlashing: showFlash, isProcessing: isAiProcessingBeforeTheme, remainingDeletes: Math.max(0, 2 - totalDeletedPhotos) }}
-                changes={{ countdownSetting: (value) => { if (!isSessionActive && !slots.some(Boolean)) setCountdownSeconds(Number(value)); } }}
+                changes={{ countdownSetting: (value) => { if (!isCapturingShot && !isAiProcessingBeforeTheme) setCountdownSeconds(Number(value)); } }}
                 onCapture={(index) => {
                     if (showCaptureGuide || isCapturingShot || isFlashCoolingDown || isAiProcessingBeforeTheme) return;
                     if (index !== undefined) {
@@ -1970,10 +1927,7 @@ export default function CaptureScreen() {
                         <div className="countdown-capsule-group">
                             {[8, 5].map((sec) => {
                                 const isLocked =
-                                    isSessionActive ||
-                                    slots.some(Boolean) ||
-                                    isCapturingShot ||
-                                    isFlashCoolingDown
+                                    isCapturingShot || isFlashCoolingDown
                                 return (
                                     <button
                                         key={sec}
@@ -1985,7 +1939,7 @@ export default function CaptureScreen() {
                                         disabled={isLocked}
                                         title={
                                             isLocked
-                                                ? 'Đã bắt đầu chụp, không thể thay đổi số giây'
+                                                ? 'Đang chụp, vui lòng đợi xong lượt này để đổi số giây'
                                                 : `Thời gian đếm ngược ${sec} giây`
                                         }
                                     >

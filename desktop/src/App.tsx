@@ -25,6 +25,7 @@ import SelfboothPhotoSelectScreen from './screens/SelfboothPhotoSelectScreen'
 import ProcessingScreen from './screens/ProcessingScreen'
 import KioskLockOverlay from './components/KioskLockOverlay'
 import PhotoboothCountdownBadge from './components/PhotoboothCountdownBadge'
+import GlobalAdminSettingsButton from './components/GlobalAdminSettingsButton'
 import './App.css'
 
 export default function App() {
@@ -122,6 +123,9 @@ export default function App() {
             {screen === 'processing' && <ProcessingScreen />}
             {screen === 'review' && <ReviewScreen />}
             {screen === 'admin' && <AdminScreen />}
+
+            {/* Nút cài đặt mờ ở góc trên phải trên mọi màn hình để kiểm tra hoặc thoát phiên */}
+            <GlobalAdminSettingsButton />
 
             {/* Lệnh khóa máy từ xa từ Cloud CMS */}
             {isKioskLocked && <KioskLockOverlay />}

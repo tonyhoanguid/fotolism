@@ -520,6 +520,13 @@
     padding: 6px 6px 8px !important;
 }
 
+.frame-mini-item.layout-2x6-landscape {
+    width: 196px !important;
+    height: 65px !important;
+    border-radius: 8px !important;
+    padding: 0 !important;
+}
+
 .frame-mini-slots.mini-grid {
     display: grid !important;
     gap: 3px !important;

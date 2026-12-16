@@ -665,9 +665,10 @@ const previewUrlCache = new Map<string, Promise<string | null>>()
 async function loadImgElement(src: string): Promise<HTMLImageElement> {
     let resolvedSrc = src
     if (src && (src.startsWith('file:/') || /^[a-zA-Z]:[\\/]/.test(src))) {
+        const win = typeof window !== 'undefined' ? (window as any) : undefined
         const readFn =
-            (window as any)?.fotolism?.storage?.readImageDataUrl ||
-            (window as any)?.electronAPI?.storage?.readImageDataUrl
+            win?.fotolism?.storage?.readImageDataUrl ||
+            win?.electronAPI?.storage?.readImageDataUrl
         if (typeof readFn === 'function') {
             try {
                 const res = await readFn(src)
@@ -742,4 +743,120 @@ export async function renderFilteredPreviewUrl(
 
     previewUrlCache.set(cacheKey, task)
     return task
+}
+
+export interface ShotFilterLike {
+    id?: string
+    cssFilter?: string
+}
+
+/**
+ * Kiểm tra xem bộ lọc đang chọn có cần xử lý lại điểm ảnh cho ảnh lẻ hay không
+ * (trả về false với Natural/normal để giữ nguyên ảnh AI gốc, không tốn thời gian xử lý).
+ */
+export function isCustomColorFilter(filter?: ShotFilterLike | null): boolean {
+    if (!filter) return false
+    const fid = (filter.id || '').trim().toLowerCase()
+    if (!fid || fid === 'normal' || fid === 'natural') return false
+    if (
+        fid === 'retro_90s' ||
+        fid === 'retro' ||
+        fid === 'vintage' ||
+        fid === 'vintage_noir' ||
+        fid === 'monochrome' ||
+        fid === 'bw'
+    ) {
+        return true
+    }
+    return Boolean(filter.cssFilter && filter.cssFilter !== 'none')
+}
+
+/**
+ * Áp dụng đồng nhất bộ lọc màu (Vintage 3D LUT / B&W + Grain / CSS filter) lên 1 ảnh đơn lẻ
+ * dùng đúng pipeline WebGL2/Canvas của Final Strip, giới hạn cạnh dài (mặc định 3600px) và giải phóng
+ * bộ nhớ canvas ngay sau khi xuất JPEG để an toàn RAM cho cả phiên 9 ảnh.
+ */
+export async function renderFilteredShotDataUrl(
+    srcCandidates: string | string[],
+    filter?: ShotFilterLike | null,
+    options?: { maxDim?: number; quality?: number }
+): Promise<string | null> {
+    if (!isCustomColorFilter(filter)) return null
+
+    const candidates = (Array.isArray(srcCandidates) ? srcCandidates : [srcCandidates]).filter(
+        (u): u is string => Boolean(u && u.trim())
+    )
+    if (candidates.length === 0) return null
+
+    let img: HTMLImageElement | null = null
+    for (const candidate of candidates) {
+        try {
+            img = await loadImgElement(candidate)
+            if (img && img.width > 0 && img.height > 0) break
+        } catch {
+            // Thử ứng viên kế tiếp (enhanced -> composited -> raw)
+        }
+    }
+    if (!img) return null
+
+    const fid = (filter?.id || '').trim().toLowerCase()
+    const isRetro = fid === 'retro_90s' || fid === 'retro' || fid === 'vintage'
+    const isBw = fid === 'vintage_noir' || fid === 'monochrome' || fid === 'bw'
+    const maxDim = Math.max(480, options?.maxDim ?? 3600)
+    const quality = Math.max(0.7, Math.min(0.98, options?.quality ?? 0.94))
+
+    const scale = Math.min(1, maxDim / Math.max(1, img.width, img.height))
+    const outW = Math.max(1, Math.round(img.width * scale))
+    const outH = Math.max(1, Math.round(img.height * scale))
+
+    const out = document.createElement('canvas')
+    out.width = outW
+    out.height = outH
+    try {
+        const ctx = out.getContext('2d')
+        if (!ctx) return null
+        ctx.imageSmoothingEnabled = true
+        ctx.imageSmoothingQuality = 'high'
+
+        if (isRetro) {
+            ctx.filter = 'none'
+            drawRetroRegion(ctx, img, 0, 0, img.width, img.height, 0, 0, outW, outH)
+        } else if (isBw) {
+            const bwCss =
+                filter?.cssFilter && filter.cssFilter !== 'none'
+                    ? filter.cssFilter
+                    : BW_CSS_FILTER
+            ctx.filter = bwCss
+            ctx.drawImage(img, 0, 0, img.width, img.height, 0, 0, outW, outH)
+            ctx.filter = 'none'
+            applyBwPostLookToRegion(
+                ctx,
+                img,
+                0,
+                0,
+                img.width,
+                img.height,
+                0,
+                0,
+                outW,
+                outH,
+                bwCss
+            )
+        } else if (filter?.cssFilter && filter.cssFilter !== 'none') {
+            ctx.filter = filter.cssFilter
+            ctx.drawImage(img, 0, 0, img.width, img.height, 0, 0, outW, outH)
+            ctx.filter = 'none'
+        } else {
+            return null
+        }
+
+        const dataUrl = out.toDataURL('image/jpeg', quality)
+        return dataUrl && dataUrl.startsWith('data:image/') ? dataUrl : null
+    } catch (err) {
+        console.warn('[retroFilter] Lỗi áp filter cho ảnh đơn lẻ (fallback về ảnh AI gốc):', err)
+        return null
+    } finally {
+        out.width = 0
+        out.height = 0
+    }
 }

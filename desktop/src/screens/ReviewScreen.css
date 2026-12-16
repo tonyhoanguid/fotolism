@@ -188,6 +188,13 @@
     object-fit: contain;
 }
 
+.strip-2x6-landscape-view {
+    width: min(100%, 620px);
+    height: auto;
+    max-height: calc(100vh - 220px);
+    object-fit: contain;
+}
+
 .postcard-4x6-view {
     height: calc(100vh - 220px);
     width: calc((100vh - 220px) * 2 / 3);
@@ -882,6 +889,13 @@
     width: auto;
     max-width: 100%;
     flex-shrink: 1;
+}
+
+.review-preview-panel.is-landscape .review-final-strip-card {
+    width: 100%;
+    height: auto;
+    max-width: 100%;
+    max-height: min(46vh, 420px);
 }
 
 .review-delivery-deck {

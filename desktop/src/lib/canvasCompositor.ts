@@ -201,7 +201,8 @@ export async function generateStripComposite(
     const is2x6 = (opts.theme?.frameSize || opts.frameSize) === '2x6'
     const width = opts.theme?.canvasWidth || (is2x6 ? 1200 : 2400)
     const height = opts.theme?.canvasHeight || 3600
-    const dpiScale = height / 1800
+    // Dùng cạnh dài để tính tỉ lệ DPI (giữ bleed đồng nhất cho cả strip 2x6 dọc 1200x3616 và ngang 3616x1200)
+    const dpiScale = Math.max(width, height) / 1800
 
     const canvas = document.createElement('canvas')
     canvas.width = width
@@ -606,9 +607,28 @@ export async function preparePrintImageForDNP(
     effectiveScale = Math.min(100, Math.max(90, effectiveScale))
     const scaleFactor = effectiveScale / 100.0
 
-    // Trường hợp 1: Dải strip đơn 2x6 (tỉ lệ ~ 1:3, chuẩn 1200x3600 / 1200x3616 @ 600 DPI)
+    // Trường hợp 1: Dải strip đơn 2x6 dọc (1200x3600/3616) hoặc ngang (3616x1200) @ 600 DPI
     // Ghép 2 dải 2x6 song song vào chính giữa canvas driver PR (4x6) 2478 x 3690 px @ 600 DPI
-    if (srcW < srcH && srcH / srcW >= 2.5) {
+    const isVertical2x6 = srcW < srcH && srcH / srcW >= 2.5
+    const isHorizontal2x6 = srcW > srcH && srcW / srcH >= 2.5
+    if (isVertical2x6 || isHorizontal2x6) {
+        // Với dải 2x6 ngang (3616x1200), xoay ngược -90° CCW về dải dọc để ghép đôi cho dao cắt 2-inch của DNP
+        let stripSource: CanvasImageSource = img
+        if (isHorizontal2x6) {
+            const rotCanvas = document.createElement('canvas')
+            rotCanvas.width = srcH
+            rotCanvas.height = srcW
+            const rotCtx = rotCanvas.getContext('2d')
+            if (rotCtx) {
+                rotCtx.imageSmoothingEnabled = true
+                rotCtx.imageSmoothingQuality = 'high'
+                rotCtx.translate(0, srcW)
+                rotCtx.rotate(-Math.PI / 2)
+                rotCtx.drawImage(img, 0, 0, srcW, srcH)
+                stripSource = rotCanvas
+            }
+        }
+
         const canvas = document.createElement('canvas')
         canvas.width = DNP_PR_4X6_W
         canvas.height = DNP_PR_4X6_H
@@ -618,7 +638,7 @@ export async function preparePrintImageForDNP(
         ctx.imageSmoothingQuality = 'high'
 
         // Màu nền lấp vùng bleed 39px ngang / 45px dọc lấy từ 4 góc ảnh
-        const bgColor = sampleImageEdgeColor(img)
+        const bgColor = sampleImageEdgeColor(stripSource)
         ctx.fillStyle = bgColor
         ctx.fillRect(0, 0, DNP_PR_4X6_W, DNP_PR_4X6_H)
 
@@ -631,11 +651,11 @@ export async function preparePrintImageForDNP(
         const offsetY = Math.round((DNP_PR_4X6_H - targetStripH) / 2)
 
         // Dải 1: Bên trái (mép phải chạm đúng trục cắt x = 1239)
-        ctx.drawImage(img, offsetX, offsetY, targetStripW, targetStripH)
+        ctx.drawImage(stripSource, offsetX, offsetY, targetStripW, targetStripH)
 
         // Dải 2: Bên phải (mép trái chạm đúng trục cắt x = 1239)
         ctx.drawImage(
-            img,
+            stripSource,
             offsetX + targetStripW,
             offsetY,
             targetStripW,
