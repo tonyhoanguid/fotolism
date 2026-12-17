@@ -90,6 +90,47 @@ describe('Horizontal 2x6 Frames & Payment Back-Navigation Integrity', () => {
                 expect(dims).toEqual({ width: 3616, height: 1200 })
             }
         })
+
+        it('có đủ 8 khung 4x6 Xmas mới (2400x3616) được ưu tiên đầu danh sách 4x6 và KHÔNG bao gồm frame Self', () => {
+            const expected4x6Ids = [
+                'theme_4x6_teddy',
+                'theme_4x6_huou_sao_star',
+                'theme_4x6_huou_sao',
+                'theme_4x6_red_wool',
+                'theme_4x6_green_wool',
+                'theme_4x6_green_wool_classic',
+                'theme_4x6_creamy',
+                'theme_4x6_brown_dots2',
+            ]
+            const grid4x6Themes = THEME_OPTIONS.filter(
+                (t) => t.frameSize === '4x6' && t.layoutId === '4_grid_2x2'
+            )
+            expect(grid4x6Themes.slice(0, 8).map((t) => t.id)).toEqual(
+                expected4x6Ids
+            )
+            for (const id of expected4x6Ids) {
+                const theme = THEME_OPTIONS.find((t) => t.id === id)
+                expect(theme, `Thiếu theme 4x6 ${id}`).toBeDefined()
+                expect(theme!.canvasWidth).toBe(2400)
+                expect(theme!.canvasHeight).toBe(3616)
+                expect(theme!.slots).toHaveLength(4)
+                const fileName = path.basename(theme!.overlayUrl || '')
+                const fullPath = path.join(framesDir, fileName)
+                expect(fs.existsSync(fullPath), `Thiếu file ${fullPath}`).toBe(
+                    true
+                )
+                expect(readPngDimensions(fullPath)).toEqual({
+                    width: 2400,
+                    height: 3616,
+                })
+            }
+            // Không bao gồm bất kỳ frame Self nào trong Desktop Kiosk
+            expect(
+                THEME_OPTIONS.some((t) =>
+                    /self/i.test(`${t.id} ${t.overlayUrl || ''}`)
+                )
+            ).toBe(false)
+        })
     })
 
     describe('2. In DNP cho dải 2x6 ngang (preparePrintImageForDNP)', () => {
