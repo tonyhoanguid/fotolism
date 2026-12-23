@@ -35,7 +35,7 @@ const PHOTOBOOTH_GUIDE_CARDS: GuideCardItem[] = [
         num: '02',
         icon: 'timer',
         title: 'Chọn thời gian đếm ngược',
-        desc: 'Bạn có thể chọn hoặc đổi giữa 8s và 5s ở cạnh nút chụp trước mỗi lượt chụp bất kỳ.',
+        desc: 'Bạn có thể chọn hoặc đổi giữa 8s và 5s ở thanh dọc bên trái khung chụp trước mỗi lượt chụp bất kỳ.',
         tag: '8s • 5s',
     },
     {

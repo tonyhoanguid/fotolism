@@ -7,13 +7,13 @@
 
 import type { CapturedPhoto } from '../store/slices/sessionSlice'
 
-export type BackupFrameVariant = '2x6_4' | '4x6_4' | '4x6_9'
+export type BackupFrameVariant = '2x6_4' | '4x6_4' | '4x6_6' | '4x6_9'
 
 /**
- * Xác định biến thể ảnh backup tương ứng 3 loại khung Photobooth chuẩn (2x6 4 ảnh, 4x6 4 ảnh, 4x6 9 ảnh).
+ * Xác định biến thể ảnh backup tương ứng 4 loại khung Photobooth chuẩn (2x6 4 ảnh, 4x6 4 ảnh, 4x6 6 ảnh, 4x6 9 ảnh).
  *
  * @param frameSize Khổ giấy in (`'2x6'` hoặc `'4x6'`).
- * @param totalShots Số ô ảnh của layout (`4` hoặc `9`).
+ * @param totalShots Số ô ảnh của layout (`4`, `6` hoặc `9`).
  */
 export function resolveBackupFrameVariant(
     frameSize: string,
@@ -21,6 +21,7 @@ export function resolveBackupFrameVariant(
 ): BackupFrameVariant {
     if (frameSize === '2x6') return '2x6_4'
     if (totalShots === 9) return '4x6_9'
+    if (totalShots === 6) return '4x6_6'
     return '4x6_4'
 }
 

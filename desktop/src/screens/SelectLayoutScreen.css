@@ -49,6 +49,10 @@
     gap: clamp(54px, 7vw, 100px);
 }
 
+.poster-board-row.row-4 {
+    gap: clamp(32px, 4.5vw, 68px);
+}
+
 /* ── Item Bố Cục (Các layout không được chọn sẽ mờ nhẹ để nổi bật layout đang chọn) ── */
 .poster-layout-item {
     display: flex;

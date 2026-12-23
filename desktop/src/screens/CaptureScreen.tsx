@@ -166,14 +166,18 @@ export default function CaptureScreen() {
     // Xác định tỉ lệ và kích thước ô chuẩn 600 DPI theo Single Source of Truth:
     // - Khung 4 ảnh 2x6 (1200x3600): 1056 x 704 (tỉ lệ 3:2 = 1.5)
     // - Khung 4 ảnh 4x6 (2400x3600): 1088 x 1452 (tỉ lệ 272:363 ≈ 0.7493)
+    // - Khung 6 ảnh 4x6 (2400x3616): 1094 x 978 (tỉ lệ 547:489 ≈ 1.1186)
     // - Khung 9 ảnh 4x6 (2400x3600): 762 x 1162 (tỉ lệ 381:581 ≈ 0.6558)
     const is2x6 = selectedFrameSize === '2x6'
+    const is6Grid = selectedLayout.photosCount === 6
     const is9Grid = selectedLayout.photosCount === 9
     const targetSlotDimensions = is2x6
         ? { w: 1056, h: 704, label: '1056×704' }
         : is9Grid
           ? { w: 762, h: 1162, label: '762×1162' }
-          : { w: 1088, h: 1452, label: '1088×1452' }
+          : is6Grid
+            ? { w: 1094, h: 978, label: '1094×978' }
+            : { w: 1088, h: 1452, label: '1088×1452' }
 
     // ── Tính toán khung vàng (Safe Area Viewfinder Guide) trong vùng Live View 3:2 ──
     // - Khung vàng sử dụng chính xác tỷ lệ của ô ảnh trong layout.
@@ -1816,7 +1820,6 @@ export default function CaptureScreen() {
                     if (slots.every(Boolean)) void handleProceedPhotobooth();
                     else void handleTakePhotoboothShot();
                 }}
-                status={!hasCamera && !isAiProcessingBeforeTheme && !aiProcessingError ? 'Đang kết nối máy ảnh…' : undefined}
                 camera={hasCamera ? <>
                                         <BeautyCameraView
                                             ref={beautyCameraRef}
@@ -1863,7 +1866,36 @@ export default function CaptureScreen() {
                                         <CaptureAspectGuide
                                             guideBoxStyle={guideBoxStyle}
                                         />
-                </> : null}
+                </> : (!isAiProcessingBeforeTheme && !aiProcessingError ? (
+                    <div
+                        role="status"
+                        style={{
+                            position: 'absolute',
+                            inset: 0,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 14,
+                            background: '#faf4ec',
+                            color: '#653125',
+                            pointerEvents: 'none',
+                        }}
+                    >
+                        <Camera size={40} strokeWidth={1.6} color="#8c6d5e" />
+                        <span
+                            style={{
+                                fontFamily: 'var(--font-sans)',
+                                fontSize: 22,
+                                fontWeight: 500,
+                                color: '#653125',
+                                letterSpacing: '0.01em',
+                            }}
+                        >
+                            Đang kết nối máy ảnh...
+                        </span>
+                    </div>
+                ) : null)}
             />
             {showCaptureGuide && (
                 <PhotoboothCaptureGuideModal

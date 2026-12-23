@@ -1,0 +1,23 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="283.721" height="423.286" viewBox="0 0 283.721 423.286" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<path id="heart6" d="M4.5319 -7.883C6.5727 -8.6255 9.3399 -8.3198 9.9684 -5.2786C10.9972 -0.2997 6.9598 6.934 1.86 8.092C-0.0214 8.518 -1.3056 7.523 -2.7913 6.547C-9.9576 -0.4675 -10.9729 -12.1227 0.4977 -4.4924C1.9025 -5.9398 2.4911 -7.1406 4.5319 -7.883ZM7.4128 -5.385C7.4126 -5.4074 7.4014 -6.1953 6.5671 -5.9348C5.7207 -5.6706 2.4971 -2.3551 0.3024 -0.1955C-1.2021 -2.4825 -2.4937 -3.7918 -4.5941 -4.5852C-4.5941 -4.5852 -5.1371 -4.8685 -5.5111 -4.3381C-5.885 -3.8076 -6.0209 -1.1153 -4.8118 0.698C2.4747 11.625 7.6649 -1.4212 7.4128 -5.385Z" fill="#F6F3E8"/>
+</defs>
+<g id="Group 13">
+<use href="#heart6" transform="translate(75.95 79.5)"/>
+<use href="#heart6" transform="translate(208.39 79.5)"/>
+<use href="#heart6" transform="translate(75.95 193.0)"/>
+<use href="#heart6" transform="translate(208.39 193.0)"/>
+<use href="#heart6" transform="translate(75.95 306.5)"/>
+<use href="#heart6" transform="translate(208.39 306.5)"/>
+<g id="Rectangle 66">
+<path d="M2.216 1.688H282.119V421.542H2.216V1.688ZM12.95 26H138.95V133H12.95V26ZM145.39 26H271.39V133H145.39V26ZM12.95 139.5H138.95V246.5H12.95V139.5ZM145.39 139.5H271.39V246.5H145.39V139.5ZM12.95 253H138.95V360H12.95V253ZM145.39 253H271.39V360H145.39V253Z" fill-rule="evenodd" clip-rule="evenodd" fill="#FDF5ED"/>
+<rect x="2.216" y="1.688" width="279.903" height="419.854" stroke="#653125" stroke-width="2.6"/>
+<rect x="12.95" y="26" width="126" height="107" stroke="#653125" stroke-width="2.4"/>
+<rect x="145.39" y="26" width="126" height="107" stroke="#653125" stroke-width="2.4"/>
+<rect x="12.95" y="139.5" width="126" height="107" stroke="#653125" stroke-width="2.4"/>
+<rect x="145.39" y="139.5" width="126" height="107" stroke="#653125" stroke-width="2.4"/>
+<rect x="12.95" y="253" width="126" height="107" stroke="#653125" stroke-width="2.4"/>
+<rect x="145.39" y="253" width="126" height="107" stroke="#653125" stroke-width="2.4"/>
+</g>
+</g>
+</svg>

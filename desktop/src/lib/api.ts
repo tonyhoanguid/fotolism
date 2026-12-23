@@ -180,7 +180,7 @@ export interface FotolismAPI {
             destPath: string
         ) => IpcResponse<{ savedPath: string; sizeBytes: number }>
         saveBackupSlot: (
-            variant: '2x6_4' | '4x6_4' | '4x6_9',
+            variant: '2x6_4' | '4x6_4' | '4x6_6' | '4x6_9',
             destPath: string
         ) => IpcResponse<{ savedPath: string; sizeBytes: number }>
         prefetchSelfboothUrls: (payload: {
@@ -669,7 +669,7 @@ const defaultMockApi: FotolismAPI = {
             success: true,
             data: { savedPath: destPath, sizeBytes: 4096 },
         }),
-        saveBackupSlot: async (variant: '2x6_4' | '4x6_4' | '4x6_9') => ({
+        saveBackupSlot: async (variant: '2x6_4' | '4x6_4' | '4x6_6' | '4x6_9') => ({
             success: true,
             data: {
                 savedPath: `./backup-slots/backup_${variant}.jpg`,

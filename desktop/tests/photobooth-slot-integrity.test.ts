@@ -12,6 +12,8 @@ import {
     resolveBackupFrameVariant,
     toFileUrl,
 } from '../src/lib/photoboothSlotIntegrity'
+import { ALL_LAYOUTS } from '../src/config/layouts'
+import { THEME_OPTIONS } from '../src/config/themes'
 
 function makePhoto(slotNum: number, overrides: Partial<CapturedPhoto> = {}): CapturedPhoto {
     const raw = `F:\\Fotolism_image\\sessions\\s1\\raw\\fotolism_shot_${slotNum}_100${slotNum}.jpg`
@@ -28,8 +30,8 @@ function makePhoto(slotNum: number, overrides: Partial<CapturedPhoto> = {}): Cap
 }
 
 describe('photobooth slot integrity & branded backup images', () => {
-    it('bundles 3 non-empty backup images for 2x6_4, 4x6_4 and 4x6_9 in public/backup-slots', () => {
-        const variants = ['2x6_4', '4x6_4', '4x6_9'] as const
+    it('bundles 4 non-empty backup images for 2x6_4, 4x6_4, 4x6_6 and 4x6_9 in public/backup-slots', () => {
+        const variants = ['2x6_4', '4x6_4', '4x6_6', '4x6_9'] as const
         for (const variant of variants) {
             const assetFile = path.resolve(__dirname, '..', 'public', 'backup-slots', getBackupSlotFileName(variant))
             expect(existsSync(assetFile)).toBe(true)
@@ -37,8 +39,10 @@ describe('photobooth slot integrity & branded backup images', () => {
         }
         expect(resolveBackupFrameVariant('2x6', 4)).toBe('2x6_4')
         expect(resolveBackupFrameVariant('4x6', 4)).toBe('4x6_4')
+        expect(resolveBackupFrameVariant('4x6', 6)).toBe('4x6_6')
         expect(resolveBackupFrameVariant('4x6', 9)).toBe('4x6_9')
         expect(getBackupSlotPublicPath('2x6_4')).toBe('./backup-slots/backup_2x6_4.jpg')
+        expect(getBackupSlotPublicPath('4x6_6')).toBe('./backup-slots/backup_4x6_6.jpg')
     })
 
     it('normalizes file paths to file:/// and preserves static backup paths', () => {
@@ -97,5 +101,34 @@ describe('photobooth slot integrity & branded backup images', () => {
         expect(res9.filledSlots).toHaveLength(9)
         expect(res9.backupPlans).toHaveLength(9)
         expect(res9.filledSlots[8]?.enhancedPath).toBe('./backup-slots/backup_4x6_9.jpg')
+
+        const res6 = planMissingSlotsWithBackup([makePhoto(1), null, makePhoto(3), null, null, null], '4x6', 6, 333)
+        expect(res6.variant).toBe('4x6_6')
+        expect(res6.filledSlots).toHaveLength(6)
+        expect(res6.backupPlans.map((p) => p.slotIndex)).toEqual([1, 3, 4, 5])
+        expect(res6.filledSlots[5]?.enhancedPath).toBe('./backup-slots/backup_4x6_6.jpg')
+    })
+
+    it('enables 6_grid_2x3 layout and bundles all 8 4x6 (6 photos) frames with 6 valid slots each', () => {
+        const layout6 = ALL_LAYOUTS[6].find((l) => l.id === '6_grid_2x3')
+        expect(layout6).toBeDefined()
+        expect(layout6?.disabled).toBe(false)
+        expect(layout6?.photosCount).toBe(6)
+        expect(layout6?.cols).toBe(2)
+        expect(layout6?.rows).toBe(3)
+
+        const themes6 = THEME_OPTIONS.filter((t) => t.layoutId === '6_grid_2x3' && t.frameSize === '4x6')
+        expect(themes6).toHaveLength(8)
+        for (const theme of themes6) {
+            expect(theme.slots).toHaveLength(6)
+            expect(theme.overlayUrl).toBeTruthy()
+            const rel = (theme.overlayUrl || '').replace(/^\.\//, '')
+            const fullPath = path.resolve(__dirname, '..', 'public', rel)
+            expect(existsSync(fullPath)).toBe(true)
+            expect(statSync(fullPath).size).toBeGreaterThan(1000)
+        }
+
+        const iconSvg = path.resolve(__dirname, '..', 'public', 'reference-ui', 'l_group13.svg')
+        expect(existsSync(iconSvg)).toBe(true)
     })
 })

@@ -112,14 +112,14 @@ export const ALL_LAYOUTS: Record<LayoutCategory, GridLayoutItem[]> = {
     6: [
         {
             id: '6_grid_2x3',
-            name: '6 ảnh Lưới Dọc (2x3)',
+            name: '6 ảnh Lưới Dọc (4x6)',
             photosCount: 6,
             cols: 2,
             rows: 3,
             strip: false,
             description: '6 ảnh lưới 2 cột 3 hàng (4x6)',
             previewType: '6_grid',
-            disabled: true,
+            disabled: false,
         },
         {
             id: '6_grid_3x2',

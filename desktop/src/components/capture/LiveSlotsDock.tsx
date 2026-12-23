@@ -58,7 +58,13 @@ export const LiveSlotsDock: React.FC<LiveSlotsDockProps> = ({
                             <div
                                 key={index}
                                 className={`live-slot-thumb slot-ratio-${
-                                    is2x6 ? '2x6' : is9Grid ? '4x6-9' : '4x6-4'
+                                    is2x6
+                                        ? '2x6'
+                                        : is9Grid
+                                          ? '4x6-9'
+                                          : totalShots === 6
+                                            ? '4x6-6'
+                                            : '4x6-4'
                                 } ${isFilled ? 'filled' : 'empty'} ${isRetaking ? 'retaking-target' : ''} ${
                                     isJustCaptured ? 'just-captured' : ''
                                 } ${isCenteredLast ? 'slot-thumb-centered-last' : ''}`}

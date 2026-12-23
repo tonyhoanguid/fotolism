@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Film, Maximize2, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Film, Maximize2, Timer, X } from 'lucide-react';
 import { DEFAULT_ACCOUNT_NUMBER, DEFAULT_BANK_BIN } from '../../lib/constants';
 import { generateVietQrSvgDataUrl } from '../../lib/vietqr';
 import { BRAND_LOGO_SRC } from '../../lib/brandLogo';
@@ -19,7 +19,7 @@ export type ScreenId =
   | 'printing';
 
 export interface LayoutOption {
-  id: '2x6' | '4x6_4' | '4x6_9';
+  id: '2x6' | '4x6_4' | '4x6_6' | '4x6_9';
   title: string;
   confirmTitle: string;
   subtitle: string;
@@ -52,7 +52,7 @@ export const DEFAULT_LAYOUT_OPTIONS: LayoutOption[] = [
     badgeText: '4 ảnh / dải dọc',
     svgAsset: `${REFERENCE_ASSET_BASE}l_group10.svg`,
     confirmSvgAsset: `${REFERENCE_ASSET_BASE}c_group10.svg`,
-    starLeft: 488.28,
+    starLeft: 315.7,
   },
   {
     id: '4x6_4',
@@ -69,7 +69,24 @@ export const DEFAULT_LAYOUT_OPTIONS: LayoutOption[] = [
     badgeText: '4 ảnh / lưới đôi',
     svgAsset: `${REFERENCE_ASSET_BASE}l_group11.svg`,
     confirmSvgAsset: `${REFERENCE_ASSET_BASE}l_group11.svg`,
-    starLeft: 715.65,
+    starLeft: 535.7,
+  },
+  {
+    id: '4x6_6',
+    title: '6 ảnh 4x6',
+    confirmTitle: 'Khổ 4x6 (6 ảnh)',
+    subtitle: '(Gói 2 tấm in)',
+    photosPerSheet: 6,
+    sheetsIncluded: 2,
+    basePrice: 90000,
+    extraPrice: 30000,
+    extraStep: 1,
+    priceLabel: '90.000',
+    confirmPriceLabel: '90.000đ/ 2 tấm',
+    badgeText: '6 ảnh / lưới dọc',
+    svgAsset: `${REFERENCE_ASSET_BASE}l_group13.svg`,
+    confirmSvgAsset: `${REFERENCE_ASSET_BASE}l_group13.svg`,
+    starLeft: 895.7,
   },
   {
     id: '4x6_9',
@@ -86,7 +103,7 @@ export const DEFAULT_LAYOUT_OPTIONS: LayoutOption[] = [
     badgeText: '9 ảnh / lưới vuông',
     svgAsset: `${REFERENCE_ASSET_BASE}l_group12.svg`,
     confirmSvgAsset: `${REFERENCE_ASSET_BASE}l_group12.svg`,
-    starLeft: 1082.97,
+    starLeft: 1255.7,
   },
 ];
 
@@ -866,13 +883,13 @@ export default function ReferenceKioskView(props: ReferenceProps) {
               data-node-id="0:165"
               data-name="Layout"
             >
-              {/* Option 1: Ảnh 2x6 */}
+              {/* Option 1: 4 ảnh 2x6 */}
               <div
                 className="interactive-card"
                 onClick={() => handleSelectLayout(0)}
                 style={{
                   position: 'absolute',
-                  left: 522.57,
+                  left: 350,
                   top: 330.2,
                   width: 139.951,
                   height: 419.863,
@@ -880,7 +897,7 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 data-node-id="0:168"
               >
                 <img
-                  alt="Ảnh 2x6"
+                  alt="4 ảnh 2x6"
                   src={`${REFERENCE_ASSET_BASE}l_group10.svg`}
                   style={{
                     position: 'absolute',
@@ -892,13 +909,13 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 />
               </div>
 
-              {/* Option 2: 4 ảnh 2x6 */}
+              {/* Option 2: 4 ảnh 4x6 */}
               <div
                 className="interactive-card"
                 onClick={() => handleSelectLayout(1)}
                 style={{
                   position: 'absolute',
-                  left: 749.94,
+                  left: 570,
                   top: 330.2,
                   width: 279.903,
                   height: 419.854,
@@ -906,7 +923,7 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 data-node-id="0:182"
               >
                 <img
-                  alt="4 ảnh 2x6"
+                  alt="4 ảnh 4x6"
                   src={`${REFERENCE_ASSET_BASE}l_group11.svg`}
                   style={{
                     position: 'absolute',
@@ -918,13 +935,39 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 />
               </div>
 
-              {/* Option 3: 9 ảnh */}
+              {/* Option 3: 6 ảnh 4x6 */}
               <div
                 className="interactive-card"
                 onClick={() => handleSelectLayout(2)}
                 style={{
                   position: 'absolute',
-                  left: 1117.26,
+                  left: 930,
+                  top: 330.2,
+                  width: 279.903,
+                  height: 419.854,
+                }}
+                data-node-id="0:190"
+              >
+                <img
+                  alt="6 ảnh 4x6"
+                  src={`${REFERENCE_ASSET_BASE}l_group13.svg`}
+                  style={{
+                    position: 'absolute',
+                    inset: '-0.4% -0.57% -0.42% -0.79%',
+                    width: '101.36%',
+                    height: '100.82%',
+                    display: 'block',
+                  }}
+                />
+              </div>
+
+              {/* Option 4: 9 ảnh 4x6 */}
+              <div
+                className="interactive-card"
+                onClick={() => handleSelectLayout(3)}
+                style={{
+                  position: 'absolute',
+                  left: 1290,
                   top: 330.2,
                   width: 279.903,
                   height: 419.854,
@@ -932,7 +975,7 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 data-node-id="0:196"
               >
                 <img
-                  alt="9 ảnh"
+                  alt="9 ảnh 4x6"
                   src={`${REFERENCE_ASSET_BASE}l_group12.svg`}
                   style={{
                     position: 'absolute',
@@ -970,12 +1013,12 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 </div>
               </div>
 
-              {/* Labels & Price Badges */}
+              {/* Labels & Price Badges (4 layouts căn giữa cân đối trên canvas 1920px) */}
               <p
                 onClick={() => handleSelectLayout(0)}
                 style={{
                   position: 'absolute',
-                  left: 592.55,
+                  left: 420,
                   top: 760.96,
                   transform: 'translateX(-50%)',
                   fontFamily: 'var(--font-sans)',
@@ -993,7 +1036,7 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 onClick={() => handleSelectLayout(0)}
                 style={{
                   position: 'absolute',
-                  left: 595.28,
+                  left: 420,
                   top: 793.46,
                   transform: 'translateX(-50%)',
                   fontFamily: 'var(--font-sans)',
@@ -1012,7 +1055,7 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 onClick={() => handleSelectLayout(0)}
                 style={{
                   position: 'absolute',
-                  left: 520.28,
+                  left: 345,
                   top: 826.84,
                   width: 150,
                   height: 50,
@@ -1042,7 +1085,7 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 onClick={() => handleSelectLayout(1)}
                 style={{
                   position: 'absolute',
-                  left: 889.89,
+                  left: 710,
                   top: 760.96,
                   transform: 'translateX(-50%)',
                   fontFamily: 'var(--font-sans)',
@@ -1060,7 +1103,7 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 onClick={() => handleSelectLayout(1)}
                 style={{
                   position: 'absolute',
-                  left: 889.89,
+                  left: 710,
                   top: 793.46,
                   transform: 'translateX(-50%)',
                   fontFamily: 'var(--font-sans)',
@@ -1079,7 +1122,7 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 onClick={() => handleSelectLayout(1)}
                 style={{
                   position: 'absolute',
-                  left: 814.89,
+                  left: 635,
                   top: 826.84,
                   width: 150,
                   height: 50,
@@ -1109,7 +1152,74 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 onClick={() => handleSelectLayout(2)}
                 style={{
                   position: 'absolute',
-                  left: 1257.21,
+                  left: 1070,
+                  top: 760.96,
+                  transform: 'translateX(-50%)',
+                  fontFamily: 'var(--font-sans)',
+                  fontWeight: 600,
+                  fontSize: 24,
+                  color: '#f6f3e8',
+                  whiteSpace: 'nowrap',
+                  cursor: 'pointer',
+                }}
+                data-node-id="0:238"
+              >
+                6 ảnh 4x6
+              </p>
+              <p
+                onClick={() => handleSelectLayout(2)}
+                style={{
+                  position: 'absolute',
+                  left: 1070,
+                  top: 793.46,
+                  transform: 'translateX(-50%)',
+                  fontFamily: 'var(--font-sans)',
+                  fontWeight: 500,
+                  fontSize: 20,
+                  color: '#f6f3e8',
+                  whiteSpace: 'nowrap',
+                  cursor: 'pointer',
+                }}
+                data-node-id="0:239"
+              >
+                (Gói 2 tấm in)
+              </p>
+              <div
+                className="interactive-btn"
+                onClick={() => handleSelectLayout(2)}
+                style={{
+                  position: 'absolute',
+                  left: 995,
+                  top: 826.84,
+                  width: 150,
+                  height: 50,
+                  background: '#88c9e3',
+                  border: '5px solid #88c9e3',
+                  borderRadius: 8,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+                data-node-id="0:267"
+              >
+                <p
+                  style={{
+                    fontFamily: 'var(--font-sans)',
+                    fontWeight: 600,
+                    fontSize: 32,
+                    color: '#151312',
+                  }}
+                  data-node-id="0:268"
+                >
+                  {LAYOUT_OPTIONS[2].priceLabel}
+                </p>
+              </div>
+
+              <p
+                onClick={() => handleSelectLayout(3)}
+                style={{
+                  position: 'absolute',
+                  left: 1430,
                   top: 760.96,
                   transform: 'translateX(-50%)',
                   fontFamily: 'var(--font-sans)',
@@ -1124,11 +1234,12 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                 9 ảnh 4x6
               </p>
               <p
-                onClick={() => handleSelectLayout(2)}
+                onClick={() => handleSelectLayout(3)}
                 style={{
                   position: 'absolute',
-                  left: 1196.21,
+                  left: 1430,
                   top: 793.46,
+                  transform: 'translateX(-50%)',
                   fontFamily: 'var(--font-sans)',
                   fontWeight: 500,
                   fontSize: 20,
@@ -1142,10 +1253,10 @@ export default function ReferenceKioskView(props: ReferenceProps) {
               </p>
               <div
                 className="interactive-btn"
-                onClick={() => handleSelectLayout(2)}
+                onClick={() => handleSelectLayout(3)}
                 style={{
                   position: 'absolute',
-                  left: 1182.21,
+                  left: 1355,
                   top: 826.84,
                   width: 150,
                   height: 50,
@@ -1167,7 +1278,7 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                   }}
                   data-node-id="0:266"
                 >
-                  {LAYOUT_OPTIONS[2].priceLabel}
+                  {LAYOUT_OPTIONS[3].priceLabel}
                 </p>
               </div>
             </div>
@@ -2320,6 +2431,111 @@ export default function ReferenceKioskView(props: ReferenceProps) {
               data-node-id="0:267"
               data-name="Chụp ảnh · Sẵn sàng"
             >
+              {/* Left Vertical Countdown Selector Rail (8s / 5s đặt dọc bên trái khung chụp) */}
+              <div
+                style={{
+                  position: 'absolute',
+                  left: 96,
+                  top: 538,
+                  transform: 'translateY(-50%)',
+                  width: 112,
+                  padding: '16px 10px 10px',
+                  borderRadius: 28,
+                  background: '#fdf5ed',
+                  border: '1.5px solid #e5d9cf',
+                  boxShadow: '0px 12px 26px rgba(64, 33, 20, 0.09)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 10,
+                  zIndex: 15,
+                  opacity: activeCountdown !== null || isProcessing ? 0.55 : 1,
+                  transition: 'opacity 0.16s ease',
+                }}
+                aria-label="Chọn thời gian đếm ngược chụp ảnh"
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <Timer size={22} strokeWidth={2.2} color="#653125" />
+                  <span
+                    style={{
+                      fontFamily: 'var(--font-sans)',
+                      fontWeight: 600,
+                      fontSize: 15,
+                      lineHeight: 1.2,
+                      color: '#785c4f',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    Hẹn giờ
+                  </span>
+                </div>
+
+                <div
+                  style={{
+                    width: 56,
+                    height: 1,
+                    background: '#eadcd0',
+                  }}
+                />
+
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                    width: '100%',
+                    alignItems: 'center',
+                  }}
+                >
+                  {[8, 5].map((sec) => {
+                    const isActive = countdownSetting === sec;
+                    const isLocked = activeCountdown !== null || isProcessing;
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        disabled={isLocked}
+                        onClick={() => !isLocked && setCountdownSetting(sec)}
+                        aria-pressed={isActive}
+                        style={{
+                          width: 88,
+                          height: 76,
+                          borderRadius: 20,
+                          border: isActive
+                            ? 'none'
+                            : '1px solid #e7d9cc',
+                          outline: 'none',
+                          background: isActive ? '#653125' : '#f5ece2',
+                          color: isActive ? '#fdf5ed' : '#653125',
+                          boxShadow: isActive
+                            ? '0px 6px 14px rgba(101, 49, 37, 0.24)'
+                            : 'none',
+                          fontFamily: 'var(--font-sans)',
+                          fontWeight: 600,
+                          fontSize: 22,
+                          lineHeight: 1,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          cursor: isLocked ? 'not-allowed' : 'pointer',
+                          transition:
+                            'background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease',
+                        }}
+                      >
+                        {sec}s
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Left/Main Camera Column */}
               <div
                 style={{
@@ -2328,7 +2544,7 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                   top: 0,
                   width: 1400,
                   height: 1080,
-                  paddingTop: 110,
+                  paddingTop: 94,
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'center',
@@ -2340,7 +2556,7 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                   style={{
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 28,
+                    gap: 22,
                     alignItems: 'center',
                     width: '100%',
                   }}
@@ -2398,55 +2614,8 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    gap: 16,
-                    flexWrap: 'wrap',
                   }}
                 >
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: 5,
-                      height: 58.5,
-                      borderRadius: 999,
-                      background: '#fdf5ed',
-                      border: '1.5px solid #e5d9cf',
-                      boxShadow: '0 4px 12px rgba(64, 33, 20, 0.08)',
-                      opacity: activeCountdown !== null || isProcessing ? 0.55 : 1,
-                    }}
-                    aria-label="Chọn thời gian đếm ngược chụp ảnh"
-                  >
-                    {[8, 5].map((sec) => {
-                      const isActive = countdownSetting === sec;
-                      const isLocked = activeCountdown !== null || isProcessing;
-                      return (
-                        <button
-                          key={sec}
-                          type="button"
-                          disabled={isLocked}
-                          onClick={() => !isLocked && setCountdownSetting(sec)}
-                          style={{
-                            minWidth: 68,
-                            height: 46,
-                            padding: '0 16px',
-                            borderRadius: 999,
-                            border: 'none',
-                            background: isActive ? '#653125' : 'transparent',
-                            color: isActive ? '#fdf5ed' : '#653125',
-                            fontFamily: 'var(--font-sans)',
-                            fontWeight: 600,
-                            fontSize: 18,
-                            cursor: isLocked ? 'not-allowed' : 'pointer',
-                            transition: 'background 0.16s ease, color 0.16s ease',
-                          }}
-                        >
-                          {sec}s
-                        </button>
-                      );
-                    })}
-                  </div>
-
                   <button
                     type="button"
                     className="interactive-btn"
@@ -2454,16 +2623,17 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                     onClick={handleStartShoot}
                     style={{
                       position: 'relative',
-                      width: 378,
-                      height: 58.5,
+                      minWidth: 230,
+                      padding: '0 34px',
+                      height: 60,
                       background: '#653125',
-                      borderRadius: 33,
+                      borderRadius: 999,
                       border: 'none',
                       boxShadow: '0px 7.5px 15px 0px rgba(64,33,20,0.12)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      gap: 8,
+                      gap: 10,
                       cursor: isProcessing ? 'wait' : 'pointer',
                       opacity: isProcessing ? 0.72 : 1,
                     }}
@@ -2474,32 +2644,33 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        gap: 8,
+                        gap: 10,
                       }}
                       data-node-id="0:277"
                     >
                       <img
                         alt=""
                         src={`${REFERENCE_ASSET_BASE}s_camera_icon.svg`}
-                        style={{ width: 30, height: 30 }}
+                        style={{ width: 28, height: 28 }}
                         data-node-id="0:278"
                       />
                       <p
                         style={{
                           fontFamily: 'var(--font-sans)',
                           fontWeight: 600,
-                          fontSize: 18,
-                          lineHeight: 1.3,
+                          fontSize: 22,
+                          lineHeight: 1.2,
                           color: '#fdf5ed',
                           textAlign: 'center',
+                          whiteSpace: 'nowrap',
                         }}
                         data-node-id="0:279"
                       >
                         {isProcessing
-                          ? 'Đang xử lý ảnh AI...'
+                          ? 'Đang xử lý...'
                           : capturedCount < totalCaptureSlots
-                            ? `Bắt đầu chụp (Ảnh ${capturedCount + 1} / ${totalCaptureSlots})`
-                            : 'Tiếp tục chọn Frame & Filter →'}
+                            ? 'Chụp ảnh'
+                            : 'Tiếp tục →'}
                       </p>
                     </div>
                   </button>
@@ -2653,6 +2824,88 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                                   style={{
                                     fontFamily: 'var(--font-serif)',
                                     fontSize: 27.5,
+                                    color: '#653125',
+                                  }}
+                                >
+                                  {slotIdx + 1}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  }
+
+                  if (totalCaptureSlots === 6) {
+                    return (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          left: -15.125,
+                          top: 76,
+                          width: 311.25,
+                          height: 467.5,
+                          padding: '26px 14px 48px 14px',
+                          borderRadius: 15,
+                          background: '#653125',
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(2, 1fr)',
+                          gridTemplateRows: 'repeat(3, 1fr)',
+                          gap: 8,
+                        }}
+                      >
+                        {Array.from({ length: 6 }, (_, slotIdx) => {
+                          const isCaptured = Boolean(capturedPhotos[slotIdx]);
+                          return (
+                            <div
+                              key={slotIdx}
+                              onClick={() => {
+                                if (!isCaptured || canDeletePhoto) {
+                                  triggerCaptureSlot(slotIdx);
+                                }
+                              }}
+                              title={
+                                isCaptured
+                                  ? canDeletePhoto
+                                    ? `Chạm để xóa và chụp lại ô này (còn ${remainingDeletes} lượt xóa)`
+                                    : 'Chỉ được xóa tối đa 2 ảnh trong dải ảnh chụp'
+                                  : 'Chạm để chụp / chụp lại ô này'
+                              }
+                              style={{
+                                position: 'relative',
+                                width: '100%',
+                                height: '100%',
+                                background: '#fdf5ed',
+                                overflow: 'hidden',
+                                cursor:
+                                  isCaptured && !canDeletePhoto
+                                    ? 'not-allowed'
+                                    : 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              {isCaptured ? (
+                                <>
+                                  <img
+                                    alt={`Ảnh ${slotIdx + 1}`}
+                                    src={capturedPhotos[slotIdx] || undefined}
+                                    style={{
+                                      width: '100%',
+                                      height: '100%',
+                                      objectFit: 'cover',
+                                      display: 'block',
+                                    }}
+                                  />
+                                  {renderSlotDeleteBadge(slotIdx, true)}
+                                </>
+                              ) : (
+                                <p
+                                  style={{
+                                    fontFamily: 'var(--font-serif)',
+                                    fontSize: 30,
                                     color: '#653125',
                                   }}
                                 >
@@ -2848,7 +3101,12 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                   style={{
                     position: 'absolute',
                     left: 140,
-                    top: totalCaptureSlots === 9 || selectedLayoutIdx === 1 ? 565 : 675,
+                    top:
+                      totalCaptureSlots === 9 ||
+                      totalCaptureSlots === 6 ||
+                      selectedLayoutIdx === 1
+                        ? 565
+                        : 675,
                     transform: 'translateX(-50%)',
                     width: 200,
                     fontFamily: 'var(--font-sans)',
@@ -2867,7 +3125,12 @@ export default function ReferenceKioskView(props: ReferenceProps) {
                   style={{
                     position: 'absolute',
                     left: 140,
-                    top: totalCaptureSlots === 9 || selectedLayoutIdx === 1 ? 604 : 714,
+                    top:
+                      totalCaptureSlots === 9 ||
+                      totalCaptureSlots === 6 ||
+                      selectedLayoutIdx === 1
+                        ? 604
+                        : 714,
                     transform: 'translateX(-50%)',
                     display: 'inline-flex',
                     alignItems: 'center',

@@ -12,8 +12,8 @@ export default function ConnectedReferenceView(props: ReferenceProps) {
         const timer = window.setInterval(() => setNow(Date.now()), 1000)
         return () => window.clearInterval(timer)
     }, [photoboothSessionEndTime])
-    const layouts = DEFAULT_LAYOUT_OPTIONS.map((layout, index) => {
-        const strip = index === 0
+    const layouts = DEFAULT_LAYOUT_OPTIONS.map((layout) => {
+        const strip = layout.id === '2x6'
         const price = strip ? eventConfig.price2x6 || DEFAULT_PRICE_2X6 : eventConfig.price4x6 || DEFAULT_PRICE_4X6
         const extraStep = strip ? 2 : 1
         return { ...layout, basePrice: price, sheetsIncluded: 2, extraStep,
@@ -22,7 +22,14 @@ export default function ConnectedReferenceView(props: ReferenceProps) {
             confirmPriceLabel: `${new Intl.NumberFormat('vi-VN').format(price)}đ/ 2 tấm`,
         }
     })
-    const index = selectedFrameSize === '2x6' ? 0 : selectedLayout.photosCount === 9 ? 2 : 1
+    const index =
+        selectedFrameSize === '2x6'
+            ? 0
+            : selectedLayout.photosCount === 9
+              ? 3
+              : selectedLayout.photosCount === 6
+                ? 2
+                : 1
     const photos = session?.photos.map(photo => photo.compositedPath || photo.enhancedPath || photo.rawPath) || []
     return <ReferenceKioskView {...props} layouts={layouts} values={{
         selectedLayoutIdx: index, printCount: selectedCopies, capturedPhotos: photos,

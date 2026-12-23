@@ -35,11 +35,11 @@ export default function SelectLayoutScreen() {
     const formatVND = (num: number) =>
         new Intl.NumberFormat('vi-VN').format(num)
 
-    // 3 BỐ CỤC DUY NHẤT ĐƯỢC KÍCH HOẠT THEO YÊU CẦU:
+    // 4 BỐ CỤC ĐƯỢC KÍCH HOẠT:
     // 1. 4 ảnh 2x6 (Strip dải đứng)
     // 2. 4 ảnh 4x6 (Lưới vuông 2x2)
-    // 3. 9 ảnh 4x6 (Lưới vuông 3x3)
-    // (Đã loại bỏ / disable 3 ảnh và 6 ảnh)
+    // 3. 6 ảnh 4x6 (Lưới dọc 2x3)
+    // 4. 9 ảnh 4x6 (Lưới vuông 3x3)
     const activeLayouts: UnifiedLayoutConfig[] = [
         {
             layout:
@@ -58,6 +58,24 @@ export default function SelectLayoutScreen() {
             frameSize: '4x6',
             tag: 'Khổ 4×6',
             label: '4 ảnh 4×6',
+            sublabel: 'Gói 2 tấm in lớn',
+            defaultCopies: 2,
+        },
+        {
+            layout:
+                ALL_LAYOUTS[6].find((l) => l.id === '6_grid_2x3') || {
+                    id: '6_grid_2x3',
+                    name: '6 ảnh Lưới Dọc (4x6)',
+                    photosCount: 6,
+                    cols: 2,
+                    rows: 3,
+                    strip: false,
+                    description: '6 ảnh lưới 2 cột 3 hàng (4x6)',
+                    previewType: '6_grid',
+                },
+            frameSize: '4x6',
+            tag: 'Khổ 4×6',
+            label: '6 ảnh 4×6',
             sublabel: 'Gói 2 tấm in lớn',
             defaultCopies: 2,
         },
@@ -211,9 +229,9 @@ export default function SelectLayoutScreen() {
             {/* ── Fixed Top Header: fotolism + 4 Bước (1. Chọn layout active) ── */}
             <PhotoboothHeader currentStep={1} />
 
-            {/* ── Showcase Bảng Giá: 1 Hàng Cân Đối Gồm 3 Layout ── */}
+            {/* ── Showcase Bảng Giá: 1 Hàng Cân Đối Gồm 4 Layout ── */}
             <main className="poster-board-main">
-                <div className="poster-board-row row-3">
+                <div className="poster-board-row row-4">
                     {activeLayouts.map(renderLayoutItem)}
                 </div>
             </main>

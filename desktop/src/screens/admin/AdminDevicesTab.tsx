@@ -13,10 +13,10 @@ import { useAppStore } from '../../store/appStore'
 import { BeautyCameraView } from '../../components/BeautyCameraView'
 import { DEFAULT_PRINT_SCALE, CANON_DAEMON_BASE_URL } from '../../lib/constants'
 
-type PhotoboothFrameTestKey = '2x6_4' | '4x6_4' | '4x6_9'
+type PhotoboothFrameTestKey = '2x6_4' | '4x6_4' | '4x6_6' | '4x6_9'
 
 /**
- * Thông số 3 khung Photobooth chuẩn 600 DPI (khớp 100% Single Source of Truth tại CaptureScreen.tsx)
+ * Thông số 4 khung Photobooth chuẩn 600 DPI (khớp 100% Single Source of Truth tại CaptureScreen.tsx)
  * đặt trong vùng Live View cảm biến gốc 3:2.
  */
 const PHOTOBOOTH_FRAME_PRESETS: Array<{
@@ -39,6 +39,13 @@ const PHOTOBOOTH_FRAME_PRESETS: Array<{
         w: 1088,
         h: 1452,
         ratioText: '3:4 • 1088×1452',
+    },
+    {
+        key: '4x6_6',
+        label: '4×6 (6 ảnh)',
+        w: 1094,
+        h: 978,
+        ratioText: '10:9 • 1094×978',
     },
     {
         key: '4x6_9',

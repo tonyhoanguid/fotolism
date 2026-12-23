@@ -217,7 +217,7 @@ const api = {
         }> => ipcRenderer.invoke('storage:copy-file', { srcPath, destPath }),
 
         saveBackupSlot: (
-            variant: '2x6_4' | '4x6_4' | '4x6_9',
+            variant: '2x6_4' | '4x6_4' | '4x6_6' | '4x6_9',
             destPath: string
         ): IpcResponse<{ savedPath: string; sizeBytes: number }> =>
             ipcRenderer.invoke('storage:save-backup-slot', {
