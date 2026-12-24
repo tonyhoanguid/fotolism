@@ -109,7 +109,7 @@ describe('photobooth slot integrity & branded backup images', () => {
         expect(res6.filledSlots[5]?.enhancedPath).toBe('./backup-slots/backup_4x6_6.jpg')
     })
 
-    it('enables 6_grid_2x3 layout and bundles all 8 4x6 (6 photos) frames with 6 valid slots each', () => {
+    it('enables 6_grid_2x3 layout and bundles all 13 4x6 (6 photos) frames with 102..106 ordered last', () => {
         const layout6 = ALL_LAYOUTS[6].find((l) => l.id === '6_grid_2x3')
         expect(layout6).toBeDefined()
         expect(layout6?.disabled).toBe(false)
@@ -118,7 +118,14 @@ describe('photobooth slot integrity & branded backup images', () => {
         expect(layout6?.rows).toBe(3)
 
         const themes6 = THEME_OPTIONS.filter((t) => t.layoutId === '6_grid_2x3' && t.frameSize === '4x6')
-        expect(themes6).toHaveLength(8)
+        expect(themes6).toHaveLength(13)
+        expect(themes6.slice(-5).map((t) => t.id)).toEqual([
+            'theme_4x6_6_creme',
+            'theme_4x6_6_blue_star',
+            'theme_4x6_6_brown_ren',
+            'theme_4x6_6_star_jeans',
+            'theme_4x6_6_black_film',
+        ])
         for (const theme of themes6) {
             expect(theme.slots).toHaveLength(6)
             expect(theme.overlayUrl).toBeTruthy()
