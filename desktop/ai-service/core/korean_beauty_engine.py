@@ -48,6 +48,8 @@ _dense_lock = threading.Lock()
 _hand_lock = threading.Lock()
 _dense_landmarker = None
 _dense_model_mtime = None
+_hand_landmarker = None
+_hand_model_mtime = None
 
 
 class KoreanBeautyConfig(BaseModel):
@@ -124,6 +126,8 @@ class KoreanBeautyEngine:
         self._dense_cache = threading.local()
         self._hand_cache = threading.local()
         self._mask_state = threading.local()
+        # Tái sử dụng pool ROI cố định giữa các ảnh thay vì tạo/hủy ThreadPoolExecutor mỗi lần
+        self._roi_pool = ThreadPoolExecutor(max_workers=min(os.cpu_count() or 4, 4))
         self.last_timings = {}
 
     def build_fast_skin_mask(self, shape_hw: Tuple[int, int]) -> Optional[np.ndarray]:
@@ -251,27 +255,14 @@ class KoreanBeautyEngine:
         max_hands: int = 6,
     ) -> List[np.ndarray]:
         """Phát hiện 21 mốc bàn tay (MediaPipe HandLandmarker) theo từng vùng mặt mở rộng
-        để bắt chính xác cả bàn tay nhỏ/nghiêng áp má hoặc chống cằm trong ảnh nhóm.
+        bằng 1 singleton dùng chung (tránh nạp/hủy LiteRT lặp lại trên từng luồng ROI).
         """
+        global _hand_landmarker, _hand_model_mtime
         if not HAND_MODEL_PATH.is_file():
             return []
         try:
             import mediapipe as mp
             mtime = HAND_MODEL_PATH.stat().st_mtime_ns
-            landmarker = getattr(self._hand_cache, "landmarker", None)
-            if landmarker is None or getattr(self._hand_cache, "mtime", None) != mtime:
-                with _hand_lock:
-                    options = mp.tasks.vision.HandLandmarkerOptions(
-                        base_options=mp.tasks.BaseOptions(model_asset_path=str(HAND_MODEL_PATH)),
-                        running_mode=mp.tasks.vision.RunningMode.IMAGE,
-                        num_hands=max_hands,
-                        min_hand_detection_confidence=0.22,
-                        min_hand_presence_confidence=0.22,
-                    )
-                    landmarker = mp.tasks.vision.HandLandmarker.create_from_options(options)
-                self._hand_cache.landmarker = landmarker
-                self._hand_cache.mtime = mtime
-
             h, w = img_bgr.shape[:2]
             regions: List[Tuple[np.ndarray, int, int]] = []
             if faces:
@@ -288,21 +279,33 @@ class KoreanBeautyEngine:
                 regions = [(img_bgr, 0, 0)]
 
             hands: List[np.ndarray] = []
-            for region, x0, y0 in regions:
-                rh, rw = region.shape[:2]
-                scale = min(1.0, 640.0 / float(max(rh, rw)))
-                small = cv2.resize(region, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1.0 else region
-                rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
-                mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-                result = landmarker.detect(mp_image)
-                sh, sw = small.shape[:2]
-                for hand_lms in getattr(result, "hand_landmarks", None) or []:
-                    pts = np.asarray(
-                        [[p.x * sw / scale + x0, p.y * sh / scale + y0] for p in hand_lms],
-                        dtype=np.float32,
+            with _hand_lock:
+                if _hand_landmarker is None or _hand_model_mtime != mtime:
+                    options = mp.tasks.vision.HandLandmarkerOptions(
+                        base_options=mp.tasks.BaseOptions(model_asset_path=str(HAND_MODEL_PATH)),
+                        running_mode=mp.tasks.vision.RunningMode.IMAGE,
+                        num_hands=max_hands,
+                        min_hand_detection_confidence=0.22,
+                        min_hand_presence_confidence=0.22,
                     )
-                    if len(pts) >= 21 and np.all(np.isfinite(pts)):
-                        hands.append(pts)
+                    _hand_landmarker = mp.tasks.vision.HandLandmarker.create_from_options(options)
+                    _hand_model_mtime = mtime
+
+                for region, x0, y0 in regions:
+                    rh, rw = region.shape[:2]
+                    scale = min(1.0, 640.0 / float(max(rh, rw)))
+                    small = cv2.resize(region, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1.0 else region
+                    rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
+                    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+                    result = _hand_landmarker.detect(mp_image)
+                    sh, sw = small.shape[:2]
+                    for hand_lms in getattr(result, "hand_landmarks", None) or []:
+                        pts = np.asarray(
+                            [[p.x * sw / scale + x0, p.y * sh / scale + y0] for p in hand_lms],
+                            dtype=np.float32,
+                        )
+                        if len(pts) >= 21 and np.all(np.isfinite(pts)):
+                            hands.append(pts)
             return hands
         except Exception as exc:
             logger.warning("HandLandmarker failed; skipping hand occlusion guard: %s: %s", type(exc).__name__, exc)
@@ -484,8 +487,10 @@ class KoreanBeautyEngine:
         big_eyes: float = 0.045,
         slim_nose: float = 0.045,
         protect_glasses: bool = False,
-        pose_aware: bool = False
-    ) -> Tuple[np.ndarray, np.ndarray]:
+        pose_aware: bool = False,
+        hands: Optional[List[np.ndarray]] = None,
+        return_flow: bool = False,
+    ) -> Any:
         """
         Áp dụng vi chỉnh hình thể khuôn mặt nhẹ nhàng (4-5%):
         - Thon gọn viền hàm và má (Slim Face)
@@ -494,14 +499,18 @@ class KoreanBeautyEngine:
         Bảo toàn C^1 continuity, hoàn toàn không méo mó phông nền hay chi tiết ngoại vi.
         """
         if len(faces) == 0 or (slim_face <= 0.001 and big_eyes <= 0.001 and slim_nose <= 0.001):
-            return img_bgr, np.zeros(img_bgr.shape[:2], dtype=np.float32)
+            zero_m = np.zeros(img_bgr.shape[:2], dtype=np.float32)
+            if return_flow:
+                return None, None, zero_m
+            return img_bgr, zero_m
 
         h, w, _ = img_bgr.shape
         map_x, map_y = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
         reshape_mask = np.zeros((h, w), dtype=np.float32)
 
-        # Phát hiện bàn tay để tự động tắt V-line / thon mũi khi tay che hoặc chạm vùng mặt
-        hands = self.detect_hand_landmarks(img_bgr, faces=faces) if (slim_face > 0.001 or slim_nose > 0.001) else []
+        # Tái sử dụng kết quả nhận diện bàn tay từ `process_image` (tránh gọi lại trên từng luồng ROI)
+        if hands is None:
+            hands = self.detect_hand_landmarks(img_bgr, faces=faces) if (slim_face > 0.001 or slim_nose > 0.001) else []
         occlusion_log: List[Dict[str, Any]] = []
 
         for f_idx, f in enumerate(faces):
@@ -696,6 +705,12 @@ class KoreanBeautyEngine:
             id_y = np.arange(h, dtype=np.float32)[:, None]
             map_x = id_x + (map_x - id_x) * (1.0 - guard)
             map_y = id_y + (map_y - id_y) * (1.0 - guard)
+
+        if return_flow:
+            id_x = np.arange(w, dtype=np.float32)[None, :]
+            id_y = np.arange(h, dtype=np.float32)[:, None]
+            reshape_mask = cv2.GaussianBlur(reshape_mask, (15, 15), 5.0)
+            return map_x - id_x, map_y - id_y, reshape_mask
 
         warped = cv2.remap(img_bgr, map_x, map_y, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
         reshape_mask = cv2.GaussianBlur(reshape_mask, (15, 15), 5.0)
@@ -989,8 +1004,7 @@ class KoreanBeautyEngine:
 
             # Fill small segmentation holes only for low-frequency colour, not texture.
             colour_kernel = max(3, int(bw * 0.05) | 1)
-            colour_roi = cv2.morphologyEx(face_roi, cv2.MORPH_CLOSE,
-                                         cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (colour_kernel, colour_kernel)))
+            colour_roi = self._fast_morph_close(face_roi, colour_kernel)
             # The old oval is a seed, not the visible cheek boundary. Grow only
             # connected, similar-colour skin within a bounded face neighbourhood.
             seed = (face_roi > 0)
@@ -1011,8 +1025,7 @@ class KoreanBeautyEngine:
                 connected = np.unique(labels[seed & candidate])
                 connected = connected[connected != 0]
                 colour_roi = (np.isin(labels, connected).astype(np.uint8) * 255)
-                colour_roi = cv2.morphologyEx(colour_roi, cv2.MORPH_CLOSE,
-                    cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (colour_kernel, colour_kernel)))
+                colour_roi = self._fast_morph_close(colour_roi, colour_kernel)
             else:
                 colour_roi = cv2.bitwise_and(colour_roi, face_oval)
                 reference = np.median(roi_lab[face_oval > 0], axis=0) if np.any(face_oval) else np.array([128.,138.,128.])
@@ -1200,7 +1213,7 @@ class KoreanBeautyEngine:
 
                 # Giảm lực mềm (giữ ~60% xử lý da) cho vùng bầu mắt/dưới mắt/tròng kính, và khóa sát 0% tại viền gọng kính
                 if np.any(glasses_belt):
-                    socket_soft = cv2.GaussianBlur(glasses_belt.astype(np.float32), (0, 0), max(2.0, bw * 0.025))
+                    socket_soft = self._fast_gaussian_blur(glasses_belt.astype(np.float32), max(2.0, bw * 0.025))
                     colour_soft *= 1.0 - 0.40 * socket_soft
                 if protect_glasses and np.any(glasses_rim > 0):
                     rim_soft = cv2.GaussianBlur(glasses_rim.astype(np.float32) / 255.0, (0, 0), max(1.0, bw * 0.006))
@@ -1311,14 +1324,24 @@ class KoreanBeautyEngine:
                 l_feathered = cv2.GaussianBlur(l_final.astype(np.float32), (9, 9), 2.5)
                 lip_mask[ly1:ly2, lx1:lx2] = np.maximum(lip_mask[ly1:ly2, lx1:lx2], l_feathered)
 
-            # 4. Eye Detail Sharpening Mask: bám đúng vành mắt MediaPipe khi có dense landmarks để không phủ lên bọng mắt
+            # 4. Eye Detail Sharpening Mask: vẽ và blur gọn trong hộp mắt thay vì toàn ROI
             if dense is not None and len(dense) >= 468:
+                thick = max(2, int(bw * 0.012))
+                sig_e = max(1.0, bw * 0.004)
+                pad_e = int(np.ceil(sig_e * 3.0)) + thick + 2
                 for ids in ([33, 160, 158, 133, 153, 144], [362, 385, 387, 263, 373, 380]):
-                    eye = np.zeros((h, w), np.uint8)
-                    cv2.polylines(eye, [np.rint(dense[ids]).astype(np.int32)], True, 255, max(2, int(bw * 0.012)))
-                    eye_sharp_mask = np.maximum(
-                        eye_sharp_mask,
-                        cv2.GaussianBlur(eye.astype(np.float32) / 255.0, (0, 0), max(1.0, bw * 0.004)),
+                    pts_e = np.rint(dense[ids]).astype(np.int32)
+                    ex0 = max(0, int(pts_e[:, 0].min()) - pad_e)
+                    ey0 = max(0, int(pts_e[:, 1].min()) - pad_e)
+                    ex1 = min(w, int(pts_e[:, 0].max()) + pad_e + 1)
+                    ey1 = min(h, int(pts_e[:, 1].max()) + pad_e + 1)
+                    if ex1 <= ex0 or ey1 <= ey0:
+                        continue
+                    eye_patch = np.zeros((ey1 - ey0, ex1 - ex0), np.uint8)
+                    cv2.polylines(eye_patch, [pts_e - [ex0, ey0]], True, 255, thick)
+                    eye_sharp_mask[ey0:ey1, ex0:ex1] = np.maximum(
+                        eye_sharp_mask[ey0:ey1, ex0:ex1],
+                        cv2.GaussianBlur(eye_patch.astype(np.float32) / 255.0, (0, 0), sig_e),
                     )
             else:
                 for eye_pt in [r_eye, l_eye]:
@@ -1420,6 +1443,28 @@ class KoreanBeautyEngine:
         return result
 
     @staticmethod
+    def _fast_morph_close(mask_u8: np.ndarray, ksize: int) -> np.ndarray:
+        """Morphology Close nhanh trên ảnh lớn bằng pyramid khi kernel >= 15px (giữ nguyên hình dạng biên)."""
+        if ksize <= 3:
+            return mask_u8
+        h, w = mask_u8.shape[:2]
+        scale = 1.0
+        if ksize >= 31 and min(h, w) >= 512:
+            scale = 0.25
+        elif ksize >= 15 and min(h, w) >= 256:
+            scale = 0.50
+        if scale >= 1.0:
+            k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (ksize | 1, ksize | 1))
+            return cv2.morphologyEx(mask_u8, cv2.MORPH_CLOSE, k)
+        sw = max(8, int(round(w * scale)))
+        sh = max(8, int(round(h * scale)))
+        ks = max(3, int(round(ksize * scale)) | 1)
+        small = cv2.resize(mask_u8, (sw, sh), interpolation=cv2.INTER_AREA)
+        closed = cv2.morphologyEx(small, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (ks, ks)))
+        up = cv2.resize(closed, (w, h), interpolation=cv2.INTER_LINEAR)
+        return np.where(up >= 128, np.uint8(255), np.uint8(0))
+
+    @staticmethod
     def _fast_gaussian_blur(src: np.ndarray, sigma: float) -> np.ndarray:
         """Pyramid Gaussian blur for smooth low-frequency fields (sigma >= 5px)."""
         if sigma <= 0:
@@ -1501,6 +1546,34 @@ class KoreanBeautyEngine:
 
         faces_meta = self.extract_faces_tracking_meta(faces, w, h) if return_debug else None
 
+        # Phát hiện bàn tay 1 lần duy nhất cho cả ảnh (tránh gọi lại trên từng luồng ROI)
+        hand_started = time.perf_counter()
+        all_hands: List[np.ndarray] = (
+            self.detect_hand_landmarks(img_bgr, faces=faces)
+            if (cfg.slimFace > 0.001 or cfg.slimNose > 0.001)
+            else []
+        )
+        self.last_timings['hand_ms'] = (time.perf_counter() - hand_started) * 1000.
+        self.last_timings['hands_detected'] = len(all_hands)
+
+        def _shift_hands(rx1: int, ry1: int, rx2: int, ry2: int) -> List[np.ndarray]:
+            if not all_hands:
+                return []
+            shifted: List[np.ndarray] = []
+            pad = max(60.0, (rx2 - rx1) * 0.25)
+            for hp in all_hands:
+                if (
+                    float(hp[:, 0].max()) >= rx1 - pad
+                    and float(hp[:, 0].min()) <= rx2 + pad
+                    and float(hp[:, 1].max()) >= ry1 - pad
+                    and float(hp[:, 1].min()) <= ry2 + pad
+                ):
+                    s = hp.copy()
+                    s[:, 0] -= rx1
+                    s[:, 1] -= ry1
+                    shifted.append(s)
+            return shifted
+
         # Xử lý theo cụm ROI quanh khuôn mặt ở mọi độ phân giải để loại bỏ phông nền thừa
         if len(faces) > 0:
             avg_bw = float(np.mean([f["box"][2] for f in faces]))
@@ -1542,12 +1615,15 @@ class KoreanBeautyEngine:
                     roi_img = img_bgr[ry1:ry2, rx1:rx2]
                     roi_clean = clean_bg[ry1:ry2, rx1:rx2]
                     r_face = _make_roi_face(faces[idx], rx1, ry1)
+                    r_hands = _shift_hands(rx1, ry1, rx2, ry2)
                     if return_debug:
-                        proc_roi, mask_roi, sub_debug = self._process_core(
-                            roi_img, [r_face], cfg, roi_clean, return_mask=True, collect_debug=True
+                        proc_roi, mask_roi, sub_debug = self._process_roi_adaptive(
+                            roi_img, [r_face], cfg, roi_clean, hands=r_hands, collect_debug=True
                         )
                         return rx1, ry1, rx2, ry2, proc_roi, mask_roi, sub_debug
-                    proc_roi, mask_roi = self._process_core(roi_img, [r_face], cfg, roi_clean, return_mask=True)
+                    proc_roi, mask_roi = self._process_roi_adaptive(
+                        roi_img, [r_face], cfg, roi_clean, hands=r_hands
+                    )
                     return rx1, ry1, rx2, ry2, proc_roi, mask_roi, None
 
                 ux1 = min(b[0] for b in raw_boxes)
@@ -1556,9 +1632,7 @@ class KoreanBeautyEngine:
                 uy2 = max(b[3] for b in raw_boxes)
                 uw, uh = ux2 - ux1, uy2 - uy1
 
-                max_workers = min(len(raw_boxes), os.cpu_count() or 4, 4)
-                with ThreadPoolExecutor(max_workers=max_workers) as pool:
-                    roi_results = list(pool.map(_run_face_roi, raw_boxes))
+                roi_results = list(self._roi_pool.map(_run_face_roi, raw_boxes))
 
                 out_img = clean_bg.copy()
                 num_acc = np.zeros((uh, uw, 3), dtype=np.float32)
@@ -1580,9 +1654,11 @@ class KoreanBeautyEngine:
 
                 active = den_acc > 1e-4
                 if np.any(active):
-                    blended_union = clean_bg[uy1:uy2, ux1:ux2].astype(np.float32)
-                    blended_union[active] += num_acc[active] / den_acc[active, np.newaxis]
-                    out_img[uy1:uy2, ux1:ux2] = np.clip(np.round(blended_union), 0, 255).astype(np.uint8)
+                    # Chỉ chuyển float32 và ghi trên các pixel có tác động (tránh cấp phát thêm buffer 288MB cho toàn vùng 24MP)
+                    union_view = out_img[uy1:uy2, ux1:ux2]
+                    act_base = clean_bg[uy1:uy2, ux1:ux2][active].astype(np.float32)
+                    act_base += num_acc[active] / den_acc[active, np.newaxis]
+                    union_view[active] = np.clip(np.rint(act_base), 0, 255).astype(np.uint8)
 
                 self.last_timings['total_ms'] = (time.perf_counter() - t0) * 1000.
                 logger.info(f"Hoàn tất Korean Soft Beauty ({len(faces)} faces parallel) trong {self.last_timings['total_ms']:.1f}ms.")
@@ -1595,9 +1671,10 @@ class KoreanBeautyEngine:
                 out_img = clean_bg.copy()
                 roi_img = img_bgr[ry1:ry2, rx1:rx2]
                 roi_clean = clean_bg[ry1:ry2, rx1:rx2]
+                r_hands = _shift_hands(rx1, ry1, rx2, ry2)
                 if return_debug:
-                    proc_roi, sub_debug = self._process_core(
-                        roi_img, [_make_roi_face(faces[idx], rx1, ry1)], cfg, roi_clean, collect_debug=True
+                    proc_roi, _, sub_debug = self._process_roi_adaptive(
+                        roi_img, [_make_roi_face(faces[idx], rx1, ry1)], cfg, roi_clean, hands=r_hands, collect_debug=True
                     )
                     out_img[ry1:ry2, rx1:rx2] = proc_roi
                     full_debug = {k: np.zeros((h, w), dtype=np.float32) for k in ("skin", "blush", "lip", "protect")}
@@ -1606,18 +1683,167 @@ class KoreanBeautyEngine:
                     self.last_timings['total_ms'] = (time.perf_counter() - t0) * 1000.
                     logger.info(f"Hoàn tất Korean Soft Beauty (1 ROI) trong {self.last_timings['total_ms']:.1f}ms.")
                     return out_img, {"facesMeta": faces_meta, "masks": full_debug}
-                out_img[ry1:ry2, rx1:rx2] = self._process_core(roi_img, [_make_roi_face(faces[idx], rx1, ry1)], cfg, roi_clean)
+                proc_roi, _ = self._process_roi_adaptive(
+                    roi_img, [_make_roi_face(faces[idx], rx1, ry1)], cfg, roi_clean, hands=r_hands
+                )
+                out_img[ry1:ry2, rx1:rx2] = proc_roi
                 self.last_timings['total_ms'] = (time.perf_counter() - t0) * 1000.
                 logger.info(f"Hoàn tất Korean Soft Beauty (1 ROI) trong {self.last_timings['total_ms']:.1f}ms.")
                 return out_img
 
         if return_debug:
-            result, full_debug = self._process_core(img_bgr, faces, cfg, clean_bg, collect_debug=True)
+            result, _, full_debug = self._process_roi_adaptive(
+                img_bgr, faces, cfg, clean_bg, hands=all_hands, collect_debug=True
+            )
             self.last_timings['total_ms'] = (time.perf_counter() - t0) * 1000.
             return result, {"facesMeta": faces_meta, "masks": full_debug}
-        result=self._process_core(img_bgr, faces, cfg, clean_bg)
+        result, _ = self._process_roi_adaptive(img_bgr, faces, cfg, clean_bg, hands=all_hands)
         self.last_timings['total_ms']=(time.perf_counter()-t0)*1000.
         return result
+
+    @staticmethod
+    def _scale_face_dict(f: Dict[str, Any], sx: float, sy: float) -> Dict[str, Any]:
+        """Co tọa độ box và landmarks của 1 khuôn mặt theo hệ số (sx, sy)."""
+        bx, by, bw, bh = f["box"]
+        out: Dict[str, Any] = {
+            "box": [int(round(bx * sx)), int(round(by * sy)), max(4, int(round(bw * sx))), max(4, int(round(bh * sy)))],
+            "landmarks": (f["landmarks"].astype(np.float32) * np.array([sx, sy], dtype=np.float32)).astype(np.int32),
+            "conf": f["conf"],
+        }
+        scale_vec = np.array([sx, sy], dtype=np.float32)
+        if f.get("dense_landmarks") is not None:
+            out["dense_landmarks"] = f["dense_landmarks"].astype(np.float32) * scale_vec
+        if f.get("reshape_landmarks") is not None:
+            out["reshape_landmarks"] = f["reshape_landmarks"].astype(np.float32) * scale_vec
+        return out
+
+    def _process_roi_adaptive(
+        self,
+        roi_img: np.ndarray,
+        roi_faces: List[Dict[str, Any]],
+        cfg: KoreanBeautyConfig,
+        roi_clean: np.ndarray,
+        hands: Optional[List[np.ndarray]] = None,
+        max_work_dim: int = 720,
+        collect_debug: bool = False,
+    ) -> Any:
+        """Xử lý ROI khuôn mặt bảo toàn nguyên độ nét 24MP:
+        - ROI <= max_work_dim (~2K): chạy trực tiếp 1:1.
+        - ROI > max_work_dim (ảnh Canon 16–24MP): tính trường warp mượt ở proxy rồi remap trực tiếp
+          lên pixel 24MP gốc (giữ nguyên độ nét mắt/mi/tóc/kính), sau đó truyền delta làm đẹp da
+          từ proxy lên ảnh 24MP bằng tái tạo Laplacian giữ chi tiết cạnh.
+        """
+        rh, rw = roi_img.shape[:2]
+        long_side = max(rh, rw)
+        if long_side <= int(max_work_dim * 1.15):
+            return self._process_core(
+                roi_img, roi_faces, cfg, roi_clean, return_mask=True, collect_debug=collect_debug, hands=hands
+            )
+
+        scale = float(max_work_dim) / float(long_side)
+        sw = max(64, int(round(rw * scale)))
+        sh = max(64, int(round(rh * scale)))
+        sx = sw / float(rw)
+        sy = sh / float(rh)
+
+        scaled_faces = [self._scale_face_dict(f, sx, sy) for f in roi_faces]
+        scaled_hands = (
+            [hp.astype(np.float32) * np.array([sx, sy], dtype=np.float32) for hp in hands]
+            if hands
+            else []
+        )
+        small_img = cv2.resize(roi_img, (sw, sh), interpolation=cv2.INTER_AREA)
+
+        # Bước 1: Tính trường biến dạng (V-line / mắt / mũi) mượt ở proxy rồi remap thẳng lên pixel 24MP gốc
+        dx_s, dy_s, reshape_mask_s = self.apply_subtle_reshaping(
+            small_img,
+            scaled_faces,
+            slim_face=cfg.slimFace,
+            big_eyes=cfg.bigEyes,
+            slim_nose=cfg.slimNose,
+            protect_glasses=cfg.protectGlasses,
+            pose_aware=cfg.presetId == "white_pink_v2",
+            hands=scaled_hands,
+            return_flow=True,
+        )
+        if dx_s is not None and dy_s is not None and float(np.max(np.abs(dx_s)) + np.max(np.abs(dy_s))) > 1e-3:
+            dx_full = cv2.resize(dx_s, (rw, rh), interpolation=cv2.INTER_LINEAR)
+            dx_full *= 1.0 / sx
+            dx_full += np.arange(rw, dtype=np.float32)[None, :]
+            dy_full = cv2.resize(dy_s, (rw, rh), interpolation=cv2.INTER_LINEAR)
+            dy_full *= 1.0 / sy
+            dy_full += np.arange(rh, dtype=np.float32)[:, None]
+            warped_full = cv2.remap(
+                roi_img, dx_full, dy_full, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT
+            )
+            warped_s = cv2.resize(warped_full, (sw, sh), interpolation=cv2.INTER_AREA)
+            reshape_mask_full = cv2.resize(reshape_mask_s, (rw, rh), interpolation=cv2.INTER_LINEAR)
+        else:
+            warped_full = roi_img
+            warped_s = small_img
+            reshape_mask_full = np.zeros((rh, rw), dtype=np.float32)
+
+        # Bước 2: Chạy làm đẹp da / khử khuyết điểm / tone / má hồng / plumping ở proxy ~720px
+        debug_s = None
+        if collect_debug:
+            proc_s, mask_s, skin_smooth_s, debug_s = self._process_core(
+                warped_s,
+                scaled_faces,
+                cfg,
+                warped_s,
+                return_mask=True,
+                collect_debug=True,
+                hands=scaled_hands,
+                skip_reshape=True,
+                return_skin_smooth=True,
+            )
+        else:
+            proc_s, mask_s, skin_smooth_s = self._process_core(
+                warped_s,
+                scaled_faces,
+                cfg,
+                warped_s,
+                return_mask=True,
+                hands=scaled_hands,
+                skip_reshape=True,
+                return_skin_smooth=True,
+            )
+
+        # Bước 3: Truyền delta làm đẹp lên ảnh 24MP gốc bằng phép tính tại chỗ (giảm cấp phát RAM)
+        delta_s = proc_s.astype(np.float32) - warped_s.astype(np.float32)
+        delta_full = cv2.resize(delta_s, (rw, rh), interpolation=cv2.INTER_LINEAR)
+        mask_full = cv2.resize(mask_s, (rw, rh), interpolation=cv2.INTER_LINEAR)
+        np.maximum(mask_full, reshape_mask_full, out=mask_full)
+        np.clip(mask_full, 0.0, 1.0, out=mask_full)
+
+        # Chỉ giảm nhẹ hạt nhiễu siêu mịn trên vùng da mượt; mắt/mi/tóc/kính giữ 100% nét 24MP gốc
+        hf_factor = (1.0 - float(np.clip(cfg.skinTextureRetention, 0.0, 1.0))) * 0.50
+        out_f = warped_full.astype(np.float32)
+        if hf_factor > 1e-3:
+            skin_smooth_full = cv2.resize(skin_smooth_s, (rw, rh), interpolation=cv2.INTER_LINEAR)
+            np.clip(skin_smooth_full, 0.0, 1.0, out=skin_smooth_full)
+            skin_smooth_full *= hf_factor
+            warped_up = cv2.resize(warped_s, (rw, rh), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+            warped_up -= out_f
+            warped_up *= skin_smooth_full[..., np.newaxis]
+            out_f += warped_up
+        out_f += delta_full
+
+        # Bảo toàn nguyên vẹn nền gốc ngoài vùng tác động (tránh tính toàn mảng khi mask=0)
+        composed = roi_clean.copy()
+        act = mask_full > 1e-4
+        if np.any(act):
+            m_act = mask_full[act, np.newaxis]
+            blended_act = out_f[act] * m_act + roi_clean[act].astype(np.float32) * (1.0 - m_act)
+            composed[act] = np.clip(np.rint(blended_act), 0, 255).astype(np.uint8)
+        if collect_debug:
+            debug_full = (
+                {k: cv2.resize(v, (rw, rh), interpolation=cv2.INTER_LINEAR) for k, v in debug_s.items()}
+                if debug_s is not None
+                else {k: np.zeros((rh, rw), dtype=np.float32) for k in ("skin", "blush", "lip", "protect")}
+            )
+            return composed, mask_full, debug_full
+        return composed, mask_full
 
     def apply_foundation(self, image, faces, coverage, concealer_strength, protect_glasses=False):
         """Even local skin chroma before beauty, retaining original luminance texture."""
@@ -1816,13 +2042,15 @@ class KoreanBeautyEngine:
             patch=lab[y0:y1,x0:x1]
             if patch.size==0:continue
             safe=skin[y0:y1,x0:x1]*(1.-np.clip(lips[y0:y1,x0:x1],0.,1.))
-            yy,xx=np.mgrid[y0:y1,x0:x1]
+            yy,xx=np.ogrid[y0:y1,x0:x1]
             u=((xx-center[0])*axis[0]+(yy-center[1])*axis[1])/max(1,bw)
             v=((xx-center[0])*down[0]+(yy-center[1])*down[1])/max(1,bh)
             def smooth(t):
                 t=np.clip(t,0.,1.);return t*t*(3.-2.*t)
             vertical=smooth((v-.08)/.10)*smooth((.50-v)/.14)
             local=np.zeros_like(safe)
+            blur_sig = max(1., bw * .012)
+            norm = self._fast_gaussian_blur(safe, blur_sig)
             for side in (-1.,1.):
                 ref=((u-side*.30)/.07)**2+((v-.21)/.04)**2<1.
                 ref&=(safe>.9)&(patch[...,0]>110.)&(patch[...,0]<235.)
@@ -1832,8 +2060,7 @@ class KoreanBeautyEngine:
                 desired=np.clip((target-patch[...,0])*.30,0.,2.5)
                 zone=smooth((side*u-.32)/.20)*vertical*safe
                 amount=desired*zone
-                numerator=cv2.GaussianBlur(amount*safe,(0,0),max(1.,bw*.012))
-                norm=cv2.GaussianBlur(safe,(0,0),max(1.,bw*.012))
+                numerator=self._fast_gaussian_blur(amount*safe, blur_sig)
                 amount=numerator/np.maximum(norm,1e-5)
                 amount*=safe*(zone>1e-4)
                 local=np.maximum(local,amount)
@@ -1951,9 +2178,10 @@ class KoreanBeautyEngine:
         lab[...,0]+=lift
         return lift
 
-    def brighten_neck_toward_face(self, lab, source_bgr, faces, wire_prot):
+    def brighten_neck_toward_face(self, lab, source_bgr, faces, wire_prot, source_lab=None):
         """Slightly close face/neck luminance gap on confidently detected skin."""
-        source_lab=cv2.cvtColor(source_bgr,cv2.COLOR_BGR2LAB).astype(np.float32)
+        if source_lab is None:
+            source_lab=cv2.cvtColor(source_bgr,cv2.COLOR_BGR2LAB).astype(np.float32)
         ycc=cv2.cvtColor(source_bgr,cv2.COLOR_BGR2YCrCb)
         h,w=lab.shape[:2]
         applied=np.zeros((h,w),np.float32)
@@ -1977,20 +2205,21 @@ class KoreanBeautyEngine:
             amount=min(max(face_level-neck_level,0.)*.12,2.5)
             if amount<.15: continue
             matte=np.zeros((h,w),np.float32);matte[ny1:ny2,nx1:nx2]=neck_ok.astype(np.float32)
-            matte=cv2.GaussianBlur(matte,(0,0),max(1.,bw*.025))
+            matte=self._fast_gaussian_blur(matte, max(1.,bw*.025))
             matte*=1.-np.clip(wire_prot,0.,1.)
             applied=np.maximum(applied,matte*amount)
         lab[...,0]+=applied
         return applied
 
-    def harmonize_face_tone(self, before_lab, after_lab, source, faces, skin):
+    def harmonize_face_tone(self, before_lab, after_lab, source, faces, skin, source_lab=None):
         """Limit added face colour when a compatible neck reference is visible.
 
         Never recolour the neck/body or undo the source's natural shading. Samples
         failing the skin/chroma checks leave that face unchanged.
         """
         h, w = source.shape[:2]
-        source_lab = cv2.cvtColor(source, cv2.COLOR_BGR2LAB).astype(np.float32)
+        if source_lab is None:
+            source_lab = cv2.cvtColor(source, cv2.COLOR_BGR2LAB).astype(np.float32)
         corrections = np.zeros_like(after_lab)
         for face in faces:
             bx, by, bw, bh = map(int, face['box'])
@@ -2074,11 +2303,11 @@ class KoreanBeautyEngine:
         lab = cv2.cvtColor(patch, cv2.COLOR_BGR2LAB).astype(np.float32)
         L, A, B = lab[..., 0], lab[..., 1], lab[..., 2]
 
-        # 1. Mặt phẳng căng theo cấu trúc khối (Bilateral giữ nguyên ranh giới giải phẫu)
+        # 1. Mặt phẳng căng theo cấu trúc khối (Bilateral chỉ cần ở proxy <= 360px để tách nền mượt nhanh gấp ~10x)
         p_cap = min(plump, 2.5)
         sigma_color = 20.0 + 12.0 * p_cap
         sigma_space = max(3.5, avg_bw * (0.022 + 0.012 * p_cap))
-        scale = min(1.0, 720.0 / max(ph, pw))
+        scale = min(1.0, 360.0 / max(ph, pw))
         if scale < 1.0:
             sw, sh = max(8, int(round(pw * scale))), max(8, int(round(ph * scale)))
             lab_s = cv2.resize(lab, (sw, sh), interpolation=cv2.INTER_AREA)
@@ -2208,9 +2437,19 @@ class KoreanBeautyEngine:
 
         lab = cv2.cvtColor(patch, cv2.COLOR_BGR2LAB)
         L_u8, A_u8, B_u8 = cv2.split(lab)
-        L_med = cv2.medianBlur(L_u8, k).astype(np.float32)
-        A_med = cv2.medianBlur(A_u8, k).astype(np.float32)
-        B_med = cv2.medianBlur(B_u8, k).astype(np.float32)
+        ph_p, pw_p = L_u8.shape[:2]
+        if k >= 9 and min(ph_p, pw_p) >= 256:
+            # Tính nền median ở 0.5x rồi nội suy lên giúp nhanh hơn ~6-8x trong khi vẫn so khớp pixel 1:1 cho hạt 1-3px
+            sw_p, sh_p = max(8, pw_p // 2), max(8, ph_p // 2)
+            ks = max(5, (k // 2) | 1)
+            lab_s = cv2.resize(lab, (sw_p, sh_p), interpolation=cv2.INTER_AREA)
+            lab_med_s = cv2.medianBlur(lab_s, ks)
+            lab_med = cv2.resize(lab_med_s, (pw_p, ph_p), interpolation=cv2.INTER_LINEAR).astype(np.float32)
+            L_med, A_med, B_med = lab_med[..., 0], lab_med[..., 1], lab_med[..., 2]
+        else:
+            L_med = cv2.medianBlur(L_u8, k).astype(np.float32)
+            A_med = cv2.medianBlur(A_u8, k).astype(np.float32)
+            B_med = cv2.medianBlur(B_u8, k).astype(np.float32)
 
         L_f = L_u8.astype(np.float32)
         A_f = A_u8.astype(np.float32)
@@ -2245,6 +2484,9 @@ class KoreanBeautyEngine:
         clean_bg: np.ndarray,
         return_mask: bool = False,
         collect_debug: bool = False,
+        hands: Optional[List[np.ndarray]] = None,
+        skip_reshape: bool = False,
+        return_skin_smooth: bool = False,
     ):
         t0 = time.time()
         h, w, _ = img_bgr.shape
@@ -2252,14 +2494,19 @@ class KoreanBeautyEngine:
         img_bgr = self.apply_foundation(img_bgr, faces, cfg.foundationCoverage, cfg.concealerStrength, cfg.protectGlasses)
 
         # 1.5. Vi chỉnh hình thể nhẹ nhàng (Subtle Reshaping: Mặt thon, Mắt to, Mũi nhỏ 4-5%)
-        proc_img, reshape_mask = self.apply_subtle_reshaping(
-            img_bgr, faces,
-            slim_face=cfg.slimFace,
-            big_eyes=cfg.bigEyes,
-            slim_nose=cfg.slimNose,
-            protect_glasses=cfg.protectGlasses,
-            pose_aware=cfg.presetId=='white_pink_v2'
-        )
+        if skip_reshape:
+            proc_img = img_bgr
+            reshape_mask = np.zeros((h, w), dtype=np.float32)
+        else:
+            proc_img, reshape_mask = self.apply_subtle_reshaping(
+                img_bgr, faces,
+                slim_face=cfg.slimFace,
+                big_eyes=cfg.bigEyes,
+                slim_nose=cfg.slimNose,
+                protect_glasses=cfg.protectGlasses,
+                pose_aware=cfg.presetId=='white_pink_v2',
+                hands=hands,
+            )
 
         # 1.6. Khử hạt trắng li ti phản quang flash trên da trước khi tạo high_mask / Frequency Separation
         if cfg.flashSparkleReduction > 0.001:
@@ -2278,7 +2525,11 @@ class KoreanBeautyEngine:
         high_mask = self.build_highlight_mask(gray)
 
         # 3. Frequency Separation thích nghi phương sai cục bộ (Variance-Guided Smoothing)
-        low_freq = cv2.GaussianBlur(proc_img, (k_small, k_small), avg_bw * 0.008)
+        sigma_small = avg_bw * 0.008
+        if sigma_small >= 5.0 and min(h, w) >= 128:
+            low_freq = self._fast_gaussian_blur(proc_img, sigma_small)
+        else:
+            low_freq = cv2.GaussianBlur(proc_img, (k_small, k_small), sigma_small)
         high_freq = proc_img.astype(np.float32) - low_freq.astype(np.float32)
 
         smooth_surface = self._fast_gaussian_blur(proc_img, avg_bw * 0.035)
@@ -2556,7 +2807,7 @@ class KoreanBeautyEngine:
             self.apply_rosy_blush(lab,cfg,blush_mask,A_surround)
 
         if tone_before is not None:
-            self.harmonize_face_tone(tone_before,lab,proc_img,faces,tone_skin_mask)
+            self.harmonize_face_tone(tone_before,lab,proc_img,faces,tone_skin_mask,source_lab=tone_before)
             # Smooth only the ADDED light around nose/philtrum. Original shadows,
             # pores and facial hair remain in tone_before without reconstruction.
             sigma = max(1., avg_bw*.045)
@@ -2585,7 +2836,7 @@ class KoreanBeautyEngine:
                 lab[zy0:zy1, zx0:zx1, 0] += correction * zone * weight
 
         if tone_before is not None:
-            neck_lift = self.brighten_neck_toward_face(lab,proc_img,faces,wire_prot)
+            neck_lift = self.brighten_neck_toward_face(lab,proc_img,faces,wire_prot,source_lab=tone_before)
             if cfg.presetId == 'white_pink_v2':
                 neck_support = (neck_lift > 1e-4).astype(np.float32)
             self.soften_nose_wing_shadow(lab, tone_before, faces, tone_skin_mask)
@@ -2687,8 +2938,22 @@ class KoreanBeautyEngine:
                 "lip": np.clip(lip_mask, 0.0, 1.0),
                 "protect": protect_f,
             }
+        if return_mask and collect_debug and return_skin_smooth:
+            skin_smooth_safe = np.clip(
+                masks["skin"] * (1.0 - wire_prot) * (1.0 - np.clip(lip_mask + eye_sharp_mask, 0.0, 1.0)),
+                0.0,
+                1.0,
+            )
+            return blended, treatment_mask, skin_smooth_safe, debug_masks
         if return_mask and collect_debug:
             return blended, treatment_mask, debug_masks
+        if return_mask and return_skin_smooth:
+            skin_smooth_safe = np.clip(
+                masks["skin"] * (1.0 - wire_prot) * (1.0 - np.clip(lip_mask + eye_sharp_mask, 0.0, 1.0)),
+                0.0,
+                1.0,
+            )
+            return blended, treatment_mask, skin_smooth_safe
         if return_mask:
             return blended, treatment_mask
         if collect_debug:

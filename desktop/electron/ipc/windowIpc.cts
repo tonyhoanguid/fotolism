@@ -19,7 +19,9 @@ const VITE_DEV_SERVER_URL =
 
 let overheadWindow: BrowserWindow | null = null
 let aiServiceProc: ChildProcess | null = null
-const aiEnhanceQueue = new AiEnhanceQueue(2)
+// Giới hạn concurrency = 1 vì mỗi ảnh 24MP bên trong Python đã chạy đa luồng (ROI pool + OpenCV SIMD);
+// chạy 2 ảnh song song gây tranh chấp CPU/cache làm tổng thời gian xử lý chậm hơn tuần tự.
+const aiEnhanceQueue = new AiEnhanceQueue(1)
 
 /**
  * Kiểm tra trạng thái hoạt động của tiến trình AI Service qua endpoint /health.
